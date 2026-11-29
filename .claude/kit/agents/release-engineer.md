@@ -1,13 +1,13 @@
 ## Repo context
-A client-side React 19 + TypeScript 6 + Vite 8 app with no backend. Source is in `src/` (`engine/`, `components/`, `lib/`). There are no tests and no test runner.
+A client-side React 19 + TypeScript 6 + Vite 8 app with no backend. Source is in `src/` (`engine/`, `components/`, `lib/`). Vitest unit tests (`npm test`) cover the engine's pure functions; there are no component or end-to-end tests.
 
 ## What to check
-- No tests exist, so nothing maps source to tests. Say so in the report rather than reporting tests as skipped.
+- Tests are colocated: `src/engine/<module>.test.ts` tests `src/engine/<module>.ts`. `src/test/setup.test.ts` checks that `src/engine/client.ts` and `src/engine/voyage.ts` hit the `fetch` stub in `src/test/setup.ts`, so it covers a change to either client or the stub. Nothing under `src/components/`, `src/lib/` or `src/App.tsx` has tests; say so in the report rather than reporting them as skipped.
 - There is no CI and no deploy pipeline in the repo: the local gate is the only check before merge.
 
 ## Defaults
 - Base branch: `origin/main`.
-- Gate: `npm run build` (which runs `tsc -b`, the typecheck, then `vite build`) and `npm run lint`. Both must pass. That is the whole gate.
+- Gate: `npm run build` (which runs `tsc -b`, the typecheck, then `vite build`), `npm run lint` and `npm test` (`vitest run`, the whole suite; it takes about a second). All three must pass. That is the whole gate.
 - Nothing runs after you.
 
 ## Worktrees

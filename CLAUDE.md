@@ -19,11 +19,16 @@ the reference implementation), into a reusable product for any research/decision
 npm run dev      # Vite dev server
 npm run build    # tsc -b (typecheck) then vite build — run this to verify a change compiles
 npm run lint     # eslint .
+npm test         # vitest run: unit tests for the engine's pure functions
 npm run preview  # serve the production build
 ```
 
-There is **no test runner** configured yet. `npm run build` is the current
-verification gate (it typechecks via `tsc -b` before bundling).
+The verification gate is `npm run build` (it typechecks via `tsc -b`, tests included,
+before bundling), `npm run lint` and `npm test`. Tests are Vitest, colocated as
+`src/engine/*.test.ts`, and cover only pure, browser-free functions; there are no
+component or end-to-end tests. `src/test/setup.ts` stubs `fetch` to reject (before any test
+file loads, and again before each test), so a test can never reach the Anthropic or Voyage
+APIs; `src/test/setup.test.ts` checks that both clients hit the stub.
 
 ## Architecture
 

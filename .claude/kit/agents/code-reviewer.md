@@ -13,7 +13,7 @@ A client-side, bring-your-own-key React 19 + TypeScript 6 + Vite 8 app with no b
 - Round count and framing come from the parallel `ROUND_INSTRUCTIONS` / `ROUND_TITLES` arrays in `src/engine/roundtable.ts`; a change to one must keep them aligned.
 
 ## Docs
-`CLAUDE.md`'s Architecture section describes every engine module and component. A change that adds, removes or changes the role of one must update it. `docs/NEXT.md` holds the open work.
+`CLAUDE.md`'s Architecture section describes every engine module and component. A change that adds, removes or changes the role of one must update it. The open work is the GitHub roadmap (`CLAUDE.md` › Roadmap), not a doc in the repo.
 
 ## Skills to load
 `claude-api`: any change to how the app calls Claude.
@@ -21,4 +21,4 @@ A client-side, bring-your-own-key React 19 + TypeScript 6 + Vite 8 app with no b
 ## Defaults
 - Base branch: `origin/main`.
 - Skip `dist/` and `package-lock.json`.
-- Fast checks: `npm run build` (runs `tsc -b`, then `vite build`) and `npm run lint`. There is no test runner.
+- Fast checks: `npm run build` (runs `tsc -b`, then `vite build`), `npm run lint` and `npm test` (Vitest unit tests for the engine's pure functions).
