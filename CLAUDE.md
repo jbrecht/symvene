@@ -160,9 +160,23 @@ the corpus + Voyage key; the engine never touches storage.
 - **Markdown rendering:** `react-markdown` + `remark-gfm`, with `@tailwindcss/typography`
   (registered via `@plugin` in `index.css`) supplying the `prose` styles.
 
-## Roadmap context
+## Roadmap
 
-Phase 0 (engine + key entry) and Phase 1b (the Facilitator) are done. **Phase 2 is in
-progress on the `phase-2-rag` branch**: client-side RAG (doc upload → Voyage embeddings →
-IndexedDB → grounded experts) is built; **saved/reusable panels and transcript export are
-still TODO**. See `docs/NEXT.md`.
+The roadmap is GitHub issues, managed with the `kit:roadmap` skill. Each kind of decision lives in
+exactly one place:
+- **Labels** say what kind of work: `bug`/`enhancement` plus areas `facilitator`, `roundtable`,
+  `rag`, `panels`, `visuals`, `export`. Never priority.
+- **Milestones** are goals worked through in order: Lens-shaped grounding → Dependable visuals →
+  Sharing. No milestone means backlog.
+- **Owner:** John, who sets Priority and milestones and approves new issues.
+- **The "symvene Roadmap" Project** (https://github.com/users/jbrecht/projects/12) holds
+  **Priority** (Now/Next/Later) and **Status** (Todo/In Progress/Done). Card order within a
+  column is the sequence.
+- **Blocked-by links** record real dependencies. Big issues split into sub-issues.
+- **Why** a decision was made goes in the issue, as a "Decision (John, date)" line or a comment.
+
+New work becomes an issue first (labels, milestone, Status Todo); John sets Priority.
+Starting work on an issue: claim it (`roadmap.sh claim N` sets Status to In Progress), and
+put `Fixes #N` in the PR (`Part of #N` while a criterion is deferred or can only be checked
+after merge; `kit:do-issue` step 7 has the rule).
+Change Priority or milestones only with John's approval.

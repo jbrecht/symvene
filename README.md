@@ -31,15 +31,10 @@ npm run dev
 
 Open the local URL, paste an Anthropic key, and convene a panel.
 
-## Status / roadmap
+## Roadmap
 
-- **Phase 0 ✅** — debate engine ported and running in-browser; key entry.
-- **Phase 1 ✅** — the Facilitator: an agent that interviews you and drafts a
-  panel of deliberately-conflicting experts (2–5, default 3) you can review and
-  edit before the roundtable.
-- **Phase 2** — client-side RAG (upload docs → local vector store → grounded
-  experts), saved expert panels, transcript export.
-- **Phase 3** — optional accounts, sharing, hosted panels.
+The plan lives in GitHub: the [symvene Roadmap](https://github.com/users/jbrecht/projects/12)
+Project, with goals as [milestones](https://github.com/jbrecht/symvene/milestones).
 
 ## Layout
 
