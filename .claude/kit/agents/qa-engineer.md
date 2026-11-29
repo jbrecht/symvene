@@ -1,8 +1,9 @@
 ## Repo context
-A client-side, bring-your-own-key app: the user pastes an Anthropic API key, a Facilitator agent interviews them and proposes a panel of 2–5 conflicting expert personas, the experts debate over several rounds, and a synthesis closes it. Optional RAG: shared and per-expert documents, embedded with a second (Voyage) key and stored in IndexedDB. Saved panels persist in IndexedDB too. There are no automated tests at any tier and no test runner.
+A client-side, bring-your-own-key app: the user pastes an Anthropic API key, a Facilitator agent interviews them and proposes a panel of 2–5 conflicting expert personas, the experts debate over several rounds, and a synthesis closes it. Optional RAG: shared and per-expert documents, embedded with a second (Voyage) key and stored in IndexedDB. Saved panels persist in IndexedDB too. The only automated tests are Vitest unit tests (`npm test`) for the engine's pure functions; there are no component, integration or end-to-end tests.
 
 ## What to check
-- Coverage is zero by construction, so judge which journeys are only covered by manual use, and name the cheapest test that would pin each risky one (pure engine functions such as `chunkText`, `scopedChunks`, `search`, `toMarkdown` and `normalizeExperts` need no browser).
+- Unit tests cover `chunkText`, `cosineSimilarity`, `search`, `scopedChunks`, `formatSources`, `toMarkdown`, `transcriptFilename` and `normalizeExperts` (`src/engine/*.test.ts`). Everything else, the UI and every model call included, is covered only by manual use: judge which journeys that leaves at risk, and name the cheapest test that would pin each risky one. A pure function goes in a colocated `src/engine/<module>.test.ts`.
+- `src/test/setup.ts` stubs `fetch` to reject, so no test reaches the Anthropic or Voyage APIs. A test that needs a model or embedding response mocks it; never propose one that calls a real API.
 - Keys: missing, invalid, revoked mid-debate, a Voyage key absent while documents exist.
 - Streaming: a turn or synthesis that errors part-way, the user navigating away mid-stream, double-start of a run (`RoundtableView`'s `started` ref).
 - Corpus: scanned PDFs with no text, empty or huge files, per-expert docs after the panel is regenerated, IndexedDB unavailable (private mode).
@@ -10,4 +11,4 @@ A client-side, bring-your-own-key app: the user pastes an Anthropic API key, a F
 
 ## Defaults
 - Base branch: `origin/main`.
-- No test or coverage command. The only automated checks are `npm run build` (typecheck + bundle) and `npm run lint`.
+- Test command: `npm test` (`vitest run`); one file: `npx vitest run src/engine/chunk.test.ts`. No coverage command. The other automated checks are `npm run build` (typecheck + bundle) and `npm run lint`.
