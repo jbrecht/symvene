@@ -1,0 +1,6 @@
+{
+  "extraKnownMarketplaces": {
+    "jbrecht": { "source": { "source": "github", "repo": "jbrecht/kit" }, "autoUpdate": true }
+  },
+  "enabledPlugins": { "kit@jbrecht": true }
+}
