@@ -4,9 +4,19 @@ import { runRoundtable, ROUND_TITLES } from "../engine/roundtable";
 import { runSynthesis } from "../engine/synthesizer";
 import { lensQuery, retrieve } from "../engine/rag";
 import { formatSources, scopedChunks } from "../engine/retrieval";
-import { toMarkdown, transcriptFilename, type ExportVisual } from "../engine/transcript";
-import { generateVisualizations } from "../engine/visualize";
-import type { Visualization } from "../engine/visualize";
+import {
+  exportVisuals,
+  toMarkdown,
+  transcriptFilename,
+  type ExportVisual,
+} from "../engine/transcript";
+import {
+  applyRepair,
+  generateVisualizations,
+  onRenderFailure,
+  tryRepair,
+} from "../engine/visualize";
+import type { RepairableVisualization } from "../engine/visualize";
 import { vegaSpecToPng } from "../lib/vegaImage";
 import { Markdown } from "./Markdown";
 import { Visuals } from "./Visuals";
@@ -102,9 +112,11 @@ export function RoundtableView({
   const [copied, setCopied] = useState(false);
   const [viz, setViz] = useState<{
     status: "idle" | "generating" | "done" | "error";
-    items: Visualization[];
+    items: RepairableVisualization[];
     error: string;
   }>({ status: "idle", items: [], error: "" });
+  // Bumped on each Visualize run, so a repair that finishes after Regenerate is dropped.
+  const vizRun = useRef(0);
   const started = useRef(false);
 
   const hasCorpus = !!voyageKey && chunks.length > 0;
@@ -126,6 +138,7 @@ export function RoundtableView({
   }
 
   async function visualize() {
+    vizRun.current += 1;
     setViz({ status: "generating", items: [], error: "" });
     try {
       const items = await generateVisualizations(makeClient(apiKey), {
@@ -144,18 +157,27 @@ export function RoundtableView({
     }
   }
 
+  // A visual failed to render: repair it once (see onRenderFailure), then show the result.
+  async function handleRenderError(index: number, message: string) {
+    const item = viz.items[index];
+    if (!item) return;
+    const run = vizRun.current;
+    const update = (fn: (v: RepairableVisualization) => RepairableVisualization) =>
+      setViz((s) =>
+        vizRun.current !== run
+          ? s
+          : { ...s, items: s.items.map((it, i) => (i === index ? fn(it) : it)) }
+      );
+    const { next, repair } = onRenderFailure(item);
+    if (next !== item) update((it) => onRenderFailure(it).next);
+    if (!repair) return;
+    const spec = await tryRepair(makeClient(apiKey), item, message);
+    update((it) => applyRepair(it, spec));
+  }
+
   async function downloadTranscript() {
-    // Rasterise Vega-Lite charts to embedded PNGs so the .md renders anywhere (Mermaid
-    // renders natively in GitHub/VS Code, so it stays a code block).
-    const visuals: ExportVisual[] = [];
-    for (const v of viz.items) {
-      if (v.type === "vega_lite") {
-        const image = await vegaSpecToPng(v.spec);
-        visuals.push(image ? { ...v, image } : v);
-      } else {
-        visuals.push(v);
-      }
-    }
+    // Rasterise Vega-Lite charts to embedded PNGs so the .md renders anywhere.
+    const visuals = await exportVisuals(viz.items, vegaSpecToPng);
     const blob = new Blob([transcriptMarkdown(visuals)], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -360,7 +382,9 @@ export function RoundtableView({
               The model didn't find a visual that would add much clarity here.
             </p>
           )}
-          {viz.items.length > 0 && <Visuals items={viz.items} />}
+          {viz.items.length > 0 && (
+            <Visuals items={viz.items} onRenderError={handleRenderError} />
+          )}
         </section>
       )}
 

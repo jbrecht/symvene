@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toMarkdown, transcriptFilename, type TranscriptInput } from "./transcript";
+import { exportVisuals, toMarkdown, transcriptFilename, type TranscriptInput } from "./transcript";
+import { applyRepair, type RepairableVisualization } from "./visualize";
 import { ROUND_TITLES } from "./roundtable";
 import type { DocChunk } from "./retrieval";
 import type { Expert } from "./types";
@@ -163,5 +164,58 @@ describe("transcriptFilename", () => {
 
   it("hard-cuts a single word longer than 50 characters", () => {
     expect(transcriptFilename("a".repeat(60))).toBe(`symvene-${"a".repeat(50)}.md`);
+  });
+});
+
+describe("exportVisuals", () => {
+  const broken: RepairableVisualization = {
+    type: "mermaid",
+    title: "Agreement",
+    caption: "Where they agree",
+    spec: "graph TD\n  A-->",
+    repair: "pending",
+  };
+
+  it("exports a repaired visual's repaired spec, not the original", async () => {
+    const repaired = applyRepair(broken, "graph TD\n  A-->B");
+    const [v] = await exportVisuals([repaired], async () => null);
+    expect(v).toEqual({
+      type: "mermaid",
+      title: "Agreement",
+      caption: "Where they agree",
+      spec: "graph TD\n  A-->B",
+    });
+    expect(toMarkdown({ ...base, visuals: [v] })).toContain("```mermaid\ngraph TD\n  A-->B\n```");
+  });
+
+  it("renders a repaired visual's spec when given the visuals directly, as Copy does", () => {
+    const md = toMarkdown({ ...base, visuals: [applyRepair(broken, "graph TD\n  A-->B")] });
+    expect(md).toContain("```mermaid\ngraph TD\n  A-->B\n```");
+    expect(md).not.toContain("graph TD\n  A-->\n");
+  });
+
+  it("rasterises the repaired Vega-Lite spec", async () => {
+    const chart = applyRepair({ ...broken, type: "vega_lite", spec: "{" }, '{"mark":"bar"}');
+    const seen: string[] = [];
+    const [v] = await exportVisuals([chart], async (spec) => {
+      seen.push(spec);
+      return "data:image/png;base64,AAA";
+    });
+    expect(seen).toEqual(['{"mark":"bar"}']);
+    expect(v.image).toBe("data:image/png;base64,AAA");
+  });
+
+  it("leaves Mermaid unrasterised and falls back to the spec when a chart won't rasterise", async () => {
+    const seen: string[] = [];
+    const items: RepairableVisualization[] = [
+      { ...broken, repair: undefined },
+      { type: "vega_lite", title: "", caption: "", spec: "{}" },
+    ];
+    const out = await exportVisuals(items, async (spec) => {
+      seen.push(spec);
+      return null;
+    });
+    expect(seen).toEqual(["{}"]);
+    expect(out.map((v) => v.image)).toEqual([undefined, undefined]);
   });
 });

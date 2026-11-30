@@ -117,3 +117,106 @@ export async function generateVisualizations(
   }
   return out;
 }
+
+// --- Repair -------------------------------------------------------------------------------
+// A spec that fails to render gets exactly one repair attempt: the model sees the spec and the
+// renderer's error and returns a corrected spec. The UI tracks each visual's attempt with
+// `repair`; the transitions below are the whole policy, so they live here, not in a component.
+
+export type RepairStatus = "pending" | "repaired" | "failed";
+export type RepairableVisualization = Visualization & { repair?: RepairStatus };
+
+// What to do when a visual fails to render: ask for a repair only on the first failure. A
+// repaired spec that also fails, or a failure while a repair is in flight, never retries.
+export function onRenderFailure(v: RepairableVisualization): {
+  next: RepairableVisualization;
+  repair: boolean;
+} {
+  if (v.repair === undefined) return { next: { ...v, repair: "pending" }, repair: true };
+  if (v.repair === "repaired") return { next: { ...v, repair: "failed" }, repair: false };
+  return { next: v, repair: false };
+}
+
+// Fold a repair result into the visual: the new spec on success, "failed" otherwise.
+export function applyRepair(
+  v: RepairableVisualization,
+  spec: string | null
+): RepairableVisualization {
+  return spec ? { ...v, spec, repair: "repaired" } : { ...v, repair: "failed" };
+}
+
+const REPAIR_VISUALIZATION_TOOL: Anthropic.Tool = {
+  name: "repair_visualization",
+  description: "Return the corrected spec for a visualization that failed to render.",
+  input_schema: {
+    type: "object",
+    properties: {
+      spec: {
+        type: "string",
+        description:
+          "The corrected spec, complete. For 'mermaid': Mermaid diagram source. For 'vega_lite': a complete Vega-Lite specification as a JSON string.",
+      },
+    },
+    required: ["spec"],
+  },
+};
+
+const REPAIR_SYSTEM = `You fix visualization specs that failed to render. You are given the spec, its type, and the renderer's error. Return a corrected spec that renders.
+
+Fix only what makes it fail (syntax, structure, unsupported features). Keep the same meaning, labels, and every data value exactly as given: never add, drop, estimate, or change data. If a construct can't be made valid, replace it with the simplest valid equivalent that shows the same thing.`;
+
+// Pull the repaired spec out of the tool input, unwrapping a Markdown code fence if the model
+// added one. Null when it's missing, blank, or unchanged (an unchanged spec would only fail
+// the same way again).
+export function parseRepairedSpec(input: unknown, original: string): string | null {
+  if (!input || typeof input !== "object") return null;
+  const spec = (input as { spec?: unknown }).spec;
+  if (typeof spec !== "string") return null;
+  const fenced = spec.trim().match(/^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/);
+  const trimmed = (fenced ? fenced[1] : spec).trim();
+  if (!trimmed || trimmed === original.trim()) return null;
+  return trimmed;
+}
+
+// One repair call for a visual that failed to render. Returns the corrected spec, or null if
+// the model returned nothing usable. Throws on API errors; the caller treats that as failed.
+export async function repairVisualization(
+  client: Anthropic,
+  v: Visualization,
+  error: string
+): Promise<string | null> {
+  const kind = v.type === "mermaid" ? "Mermaid diagram" : "Vega-Lite chart (JSON)";
+  const content =
+    `Type: ${kind}\n` +
+    (v.title ? `Title: ${v.title}\n` : "") +
+    (v.caption ? `Caption: ${v.caption}\n` : "") +
+    `\n=== SPEC ===\n${v.spec}\n\n=== RENDER ERROR ===\n${error || "(no message)"}\n`;
+
+  const stream = client.messages.stream({
+    model: MODELS.synthesis,
+    max_tokens: 4096,
+    system: REPAIR_SYSTEM,
+    tools: [REPAIR_VISUALIZATION_TOOL],
+    tool_choice: { type: "tool", name: "repair_visualization" },
+    messages: [{ role: "user", content }],
+  });
+  const final = await stream.finalMessage();
+  const toolUse = final.content.find(
+    (b): b is Anthropic.ToolUseBlock => b.type === "tool_use"
+  );
+  return toolUse ? parseRepairedSpec(toolUse.input, v.spec) : null;
+}
+
+// The repair as the UI uses it: never throws, so a failed API call ends in "failed" through
+// applyRepair instead of leaving the visual pending.
+export async function tryRepair(
+  client: Anthropic,
+  v: Visualization,
+  error: string
+): Promise<string | null> {
+  try {
+    return await repairVisualization(client, v, error);
+  } catch {
+    return null;
+  }
+}

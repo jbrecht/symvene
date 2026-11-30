@@ -98,11 +98,19 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   first search's cosine order). `DEFAULT_TOP_K`.
 - **`transcript.ts`** — `toMarkdown()` / `transcriptFilename()`: render a finished debate as a
   Markdown document (pure; the component does the file/clipboard side). `toMarkdown` optionally
-  embeds generated visuals as ` ```mermaid `/` ```json ` blocks.
+  embeds generated visuals as ` ```mermaid `/` ```json ` blocks. `exportVisuals(items, toPng)`
+  prepares them from their current (possibly repaired) specs, with the DOM-bound rasteriser
+  passed in.
 - **`visualize.ts`** — on-demand visualization pass: `generateVisualizations()` makes a Sonnet
   call with a **forced** `propose_visualizations` tool (same pattern as `facilitator.ts`) and
   returns `Visualization[]` (`type: "mermaid" | "vega_lite"`, `title`, `caption`, `spec` string).
   The model curates (empty array = nothing worth showing); slop guards forbid fabricated data.
+  `repairVisualization()` is the one-shot repair for a spec that fails to render: a forced
+  `repair_visualization` call with the spec + renderer error, returning a corrected spec or
+  null; `tryRepair()` wraps it for the UI so an API error ends in `failed` instead of leaving
+  the visual pending. `onRenderFailure()`/`applyRepair()` are the whole retry policy (repair
+  on the first failure only; a repaired spec that fails again shows the inline error, no
+  further retries).
 
 ### UI (`src/`)
 
@@ -137,7 +145,9 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   `RoundtableView`'s `TurnCard` uses this to reveal the cited chunk under the turn.
 - **`components/Visuals.tsx` + `MermaidDiagram.tsx` + `VegaChart.tsx`** — render the on-demand
   visuals. `mermaid` and `vega-embed` are **lazy-imported inside** the leaf components (heavy;
-  kept out of the initial bundle, like pdfjs). A bad spec degrades to an inline error per item.
+  kept out of the initial bundle, like pdfjs). A bad spec reports its error via `onError`;
+  `RoundtableView` repairs it once in place (so the export uses the repaired spec), and if that
+  fails too it degrades to an inline error per item.
   `RoundtableView`'s done state has a **Visualize** button that runs `generateVisualizations`.
 - **`components/SourcePanel.tsx`** — collapsible "source material" section on the compose
   screen: Voyage key gate, a shared-scope `DocUploader`, and the **shared** doc list.
