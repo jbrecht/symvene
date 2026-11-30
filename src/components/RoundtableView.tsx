@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { makeClient } from "../engine/client";
 import { runRoundtable, ROUND_TITLES } from "../engine/roundtable";
 import { runSynthesis } from "../engine/synthesizer";
-import { retrieve } from "../engine/rag";
+import { lensQuery, retrieve } from "../engine/rag";
 import { formatSources, scopedChunks } from "../engine/retrieval";
 import { toMarkdown, transcriptFilename, type ExportVisual } from "../engine/transcript";
 import { generateVisualizations } from "../engine/visualize";
@@ -186,7 +186,8 @@ export function RoundtableView({
       const client = makeClient(apiKey);
 
       // Retrieve grounding material per expert: each draws from its own private docs plus
-      // the shared corpus. One expert's retrieval failing leaves only that expert ungrounded.
+      // the shared corpus, with a query shaped by its lens. One expert's retrieval failing
+      // leaves only that expert ungrounded.
       const sourcesByExpert: Record<string, string> = {};
       if (hasCorpus) {
         setState((s) => ({ ...s, status: "retrieving" }));
@@ -199,7 +200,7 @@ export function RoundtableView({
           const scoped = scopedChunks(chunks, expert.id);
           if (scoped.length === 0) continue;
           try {
-            const retrieved = await retrieve(voyageKey!, brief, scoped);
+            const retrieved = await retrieve(voyageKey!, lensQuery(brief, expert), scoped);
             sourcesByExpert[expert.id] = formatSources(retrieved);
             retrievedByExpert[expert.id] = retrieved;
             for (const r of retrieved) {

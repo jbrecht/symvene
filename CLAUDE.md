@@ -89,8 +89,13 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   `search()` (top-k with a `minScore` floor), `scopedChunks()` (an expert's own ∪ shared),
   `formatSources()` (renders chunks into the prompt block).
 - **`rag.ts`** — orchestration: `ingestDocument()` (chunk → embed → assemble, scoped by
-  optional `expertId`) and `retrieve()` (embed query → over-retrieve `RERANK_OVERSAMPLE`×k by
-  cosine → rerank down to k; rerank failure degrades to cosine order). `DEFAULT_TOP_K`.
+  optional `expertId`), `lensQuery(brief, expert)` and `retrieve()`. `lensQuery` builds an
+  expert's `RetrievalQuery`: the brief, plus one search per `informationNeeds` entry (up to 4; or
+  the persona's opening when it has none), and a rerank query framing the brief
+  through that expert's lens. `retrieve()` takes a `RetrievalQuery` or a plain string: one
+  batched embed of the searches → over-retrieve by cosine per search → round-robin merge into
+  a `RERANK_OVERSAMPLE`×k pool → rerank down to k (rerank failure degrades to the
+  first search's cosine order). `DEFAULT_TOP_K`.
 - **`transcript.ts`** — `toMarkdown()` / `transcriptFilename()`: render a finished debate as a
   Markdown document (pure; the component does the file/clipboard side). `toMarkdown` optionally
   embeds generated visuals as ` ```mermaid `/` ```json ` blocks.
@@ -118,9 +123,10 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
 - **`components/SavedPanelsList.tsx`** — compact list of saved panels on the compose screen
   (Use / Delete; Use disabled until a brief is typed).
 - **`components/RoundtableView.tsx`** — drives a run: **per-expert** retrieval (each expert
-  retrieves from `scopedChunks` for the brief), then calls `runRoundtable` (with `sourcesFor`)
-  and `runSynthesis`, translating streaming callbacks into React state. Per-expert retrieval
-  failure is non-fatal — only that expert runs ungrounded. `started` ref guards double-start.
+  retrieves from `scopedChunks` with `lensQuery(brief, expert)`), then calls `runRoundtable`
+  (with `sourcesFor`) and `runSynthesis`, translating streaming callbacks into React state.
+  Per-expert retrieval failure is non-fatal — only that expert runs ungrounded. `started` ref
+  guards double-start.
 - **`components/DocUploader.tsx`** — reusable file(.txt/.md/.pdf, lazy pdfjs) + paste
   ingestion, parameterised by an optional `expertId` scope; hands `(doc, chunks)` to its
   caller. Used by both `SourcePanel` (shared) and `FacilitatorView` (per-expert).
@@ -149,7 +155,7 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
 `KeyEntry` → key in `localStorage` → `App` collects a brief (and optionally **shared** source
 docs via `SourcePanel`) → `FacilitatorView` interviews the user, proposes a panel with
 per-expert `informationNeeds`, and lets the user attach **per-expert** docs → `RoundtableView`
-retrieves grounding *per expert* (own ∪ shared chunks) and calls
+retrieves grounding *per expert* (own ∪ shared chunks, with a lens-shaped query) and calls
 `runRoundtable(client, brief, experts, callbacks, { sourcesFor })` → streamed
 `ExpertResponse[][]` → `runSynthesis(client, session)` → streamed synthesis string. `App` owns
 the corpus + Voyage key; the engine never touches storage.
