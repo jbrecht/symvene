@@ -186,7 +186,8 @@ the corpus + Voyage key; the engine never touches storage.
 The roadmap is GitHub issues, managed with the `kit:roadmap` skill. Each kind of decision lives in
 exactly one place:
 - **Labels** say what kind of work: `bug`/`enhancement` plus areas `facilitator`, `roundtable`,
-  `rag`, `panels`, `visuals`, `export`. Never priority.
+  `rag`, `panels`, `visuals`, `export`, and a bug's severity (`severity: breaks`/`wrong`/`minor`):
+  how bad, never when. Never priority.
 - **Milestones** are goals worked through in order: Lens-shaped grounding → Dependable visuals →
   Sharing. No milestone means backlog.
 - **Owner:** John, who sets Priority and milestones and approves new issues.
