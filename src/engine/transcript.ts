@@ -9,6 +9,23 @@ import { ROUND_TITLES } from "./roundtable";
 // static Markdown viewers; without it we fall back to embedding the raw spec.
 export type ExportVisual = Visualization & { image?: string };
 
+// Prepare the visuals for export from their current specs (a repaired visual's repaired one).
+// Vega-Lite charts get a PNG from `toPng`, passed in because rasterising needs the DOM; a chart
+// it can't rasterise falls back to its spec. Mermaid renders natively in GitHub/VS Code, so it
+// stays a code block.
+export async function exportVisuals(
+  items: Visualization[],
+  toPng: (spec: string) => Promise<string | null>
+): Promise<ExportVisual[]> {
+  const out: ExportVisual[] = [];
+  for (const { type, title, caption, spec } of items) {
+    const v: ExportVisual = { type, title, caption, spec };
+    const image = type === "vega_lite" ? await toPng(spec) : null;
+    out.push(image ? { ...v, image } : v);
+  }
+  return out;
+}
+
 export interface TranscriptInput {
   brief: string;
   experts: Expert[];

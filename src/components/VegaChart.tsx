@@ -2,10 +2,21 @@ import { useEffect, useRef, useState } from "react";
 
 // Renders a Vega-Lite chart from a JSON spec string. vega-embed is lazy-imported so its
 // (substantial) weight only loads when a debate actually produces a data chart. Parse or
-// embed failures degrade to an inline error.
-export function VegaChart({ spec }: { spec: string }) {
+// embed failures degrade to an inline error; `onError` reports the message so the caller can
+// try a repair.
+export function VegaChart({
+  spec,
+  onError,
+}: {
+  spec: string;
+  onError?: (message: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [error, setError] = useState(false);
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -21,8 +32,11 @@ export function VegaChart({ spec }: { spec: string }) {
           theme: "dark",
         });
         if (!cancelled) setError(false);
-      } catch {
-        if (!cancelled) setError(true);
+      } catch (err) {
+        if (!cancelled) {
+          setError(true);
+          onErrorRef.current?.(err instanceof Error ? err.message : String(err));
+        }
       }
     })();
     return () => {
