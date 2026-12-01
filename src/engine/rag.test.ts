@@ -269,7 +269,11 @@ describe("retrieve with a lens", () => {
   });
 
   it("logs backfilled slots when the lens slots go back to the brief", async () => {
-    scores.LENS = { ...lensScores(), [L1.text]: 0.4, [L2.text]: 0.4 };
+    scores.LENS = {
+      ...lensScores(),
+      [L1.text]: LENS_MIN_SCORE - 0.05,
+      [L2.text]: LENS_MIN_SCORE - 0.05,
+    };
     await retrieve("key", QUERY, CORPUS);
     expect(lastLog().picked!.map((r) => r.status)).toEqual([
       "core", "core", "core", "core", "backfill", "backfill",

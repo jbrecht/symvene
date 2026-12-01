@@ -92,9 +92,10 @@ export const LENS_SLOTS = 2;
 // The lowest lens-rerank score a passage needs to take a lens slot; below it the slot
 // goes back to the brief's next-best passage, so a lens the corpus can't serve gets no
 // filler. Voyage publishes no cut-off for rerank-2.5's scores, and their scale varies by
-// lens, so this comes from one real corpus (#9): on-lens passages scored 0.49 and up, a
-// lens the corpus couldn't serve topped out at 0.43, and front matter reached 0.48, so
-// it can still take a slot when nothing better clears the floor.
+// lens, so this comes from one real corpus (#9): on-lens passages scored 0.49 and up and
+// a lens the corpus couldn't serve topped out at 0.43, but off-lens pages (front matter,
+// references) scored 0.46-0.57. So the floor only stops a lens with nothing to offer; an
+// off-lens page takes a slot whenever fewer than LENS_SLOTS better hits clear the floor.
 export const LENS_MIN_SCORE = 0.45;
 
 // The first `max` UTF-16 units of `text`, without splitting a surrogate pair.
