@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { exportVisuals, toMarkdown, transcriptFilename, type TranscriptInput } from "./transcript";
+import {
+  exportVisuals,
+  openFenceCloser,
+  toMarkdown,
+  transcriptFilename,
+  type TranscriptInput,
+} from "./transcript";
 import { applyRepair, type RepairableVisualization } from "./visualize";
-import { ROUND_TITLES } from "./roundtable";
+import { CUT_OFF_NOTE, ROUND_TITLES } from "./roundtable";
 import type { DocChunk } from "./retrieval";
 import type { Expert } from "./types";
 
@@ -34,6 +40,46 @@ const base: TranscriptInput = {
 };
 
 describe("toMarkdown", () => {
+  it("marks a cut-off turn, and only that turn", () => {
+    const md = toMarkdown({
+      ...base,
+      rounds: [[{ ...base.rounds[0][0], content: "It's Table 1 on", truncated: true }, base.rounds[0][1]]],
+    });
+    expect(md).toContain(
+      [
+        "### ALICE (Economist)",
+        "",
+        "It's Table 1 on",
+        "",
+        `_[${CUT_OFF_NOTE}]_`,
+        "",
+        "### BOB (Manager)",
+        "",
+        "No.",
+        "",
+      ].join("\n")
+    );
+    expect(md.split(CUT_OFF_NOTE)).toHaveLength(2);
+  });
+
+  it("closes a code fence a cut-off turn left open, right after its text, before the note", () => {
+    const md = toMarkdown({
+      ...base,
+      rounds: [
+        [{ ...base.rounds[0][0], content: "- point\n  ~~~~\n  foo", truncated: true }, base.rounds[0][1]],
+      ],
+    });
+    expect(md).toContain(`- point\n  ~~~~\n  foo\n  ~~~~\n\n_[${CUT_OFF_NOTE}]_\n\n### BOB`);
+  });
+
+  it("only cut-off turns get a closer (#29's scope; a complete turn is left as written)", () => {
+    const md = toMarkdown({
+      ...base,
+      rounds: [[{ ...base.rounds[0][0], content: "```\nfoo" }]],
+    });
+    expect(md).toContain("```\nfoo\n\n## Synthesis");
+  });
+
   it("renders the brief, panel, rounds, synthesis and footer in order", () => {
     expect(toMarkdown(base)).toBe(
       [
@@ -133,6 +179,30 @@ describe("toMarkdown", () => {
 
   it("leaves out the source appendix when no expert was grounded", () => {
     expect(toMarkdown({ ...base, sources: { a: [], b: [] } })).not.toContain("## Source material");
+  });
+});
+
+describe("openFenceCloser", () => {
+  it.each([
+    ["a backtick fence", "Consider:\n```ts\nfoo", "```"],
+    ["a tilde fence", "~~~\nfoo", "~~~"],
+    ["a four-backtick fence", "````\nfoo\n```\nbar", "````"],
+    ["a tilde line inside a backtick fence", "```\n~~~\nfoo", "```"],
+    ["a fence in a list item, keeping its indent", "- point\n  ```\n  foo", "  ```"],
+    ["a fence after a line-start inline ```x```", "```x``` here\n```\nfoo", "```"],
+    ["a fence holding a line that looks like an opener", "```\n```js\nfoo", "```"],
+    ["a fence holding an over-indented fence line", "```\nfoo\n    ```\nbar", "```"],
+  ])("closes %s", (_label, text, closer) => {
+    expect(openFenceCloser(text)).toBe(closer);
+  });
+
+  it.each([
+    ["no fence", "Plain text."],
+    ["a closed fence", "```\nfoo\n```\nAnd so"],
+    ["a closed tilde fence with a longer closer", "~~~\nfoo\n~~~~~\nAnd so"],
+    ["inline code with three backticks", "Use ```x``` here"],
+  ])("returns null for %s", (_label, text) => {
+    expect(openFenceCloser(text)).toBeNull();
   });
 });
 

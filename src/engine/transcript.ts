@@ -3,7 +3,7 @@
 import type { Expert, ExpertResponse } from "./types";
 import type { RetrievedChunk } from "./retrieval";
 import type { Visualization } from "./visualize";
-import { ROUND_TITLES } from "./roundtable";
+import { CUT_OFF_NOTE, ROUND_TITLES } from "./roundtable";
 
 // A visual for export. `image` (a PNG data URL) is set for Vega-Lite charts so they render in
 // static Markdown viewers; without it we fall back to embedding the raw spec.
@@ -24,6 +24,31 @@ export async function exportVisuals(
     out.push(image ? { ...v, image } : v);
   }
   return out;
+}
+
+// The line that closes a code fence `text` leaves open, or null. A closer must use the opener's
+// character, be at least as long, have nothing after it, and sit within 3 columns of the
+// opener's indent (further in, it's code); ours keeps that indent to stay in a list item.
+export function openFenceCloser(text: string): string | null {
+  let open: { indent: string; run: string } | null = null;
+  for (const line of text.split("\n")) {
+    const m = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!m) continue;
+    const [, indent, run, rest] = m;
+    if (!open) {
+      // A backtick fence's info string can't contain a backtick, so that line isn't an opener.
+      if (run[0] === "`" && rest.includes("`")) continue;
+      open = { indent, run };
+    } else if (
+      run[0] === open.run[0] &&
+      run.length >= open.run.length &&
+      rest.trim() === "" &&
+      indent.length <= open.indent.length + 3
+    ) {
+      open = null;
+    }
+  }
+  return open ? open.indent + open.run : null;
 }
 
 export interface TranscriptInput {
@@ -61,7 +86,11 @@ export function toMarkdown({
   rounds.forEach((round, i) => {
     lines.push(`## Round ${i + 1} — ${ROUND_TITLES[i] ?? `Round ${i + 1}`}`, "");
     for (const turn of round) {
-      lines.push(`### ${turn.displayName}`, "", turn.content.trim(), "");
+      const content = turn.content.trim();
+      // A turn cut off inside a code fence would otherwise turn the rest of the file into code.
+      const closer = turn.truncated ? openFenceCloser(content) : null;
+      lines.push(`### ${turn.displayName}`, "", content, ...(closer ? [closer] : []), "");
+      if (turn.truncated) lines.push(`_[${CUT_OFF_NOTE}]_`, "");
     }
   });
 

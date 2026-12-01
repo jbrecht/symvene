@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Expert, RoundtableSession } from "./types";
 import { MODELS } from "./types";
-import { ROUND_TITLES } from "./roundtable";
+import { ROUND_TITLES, turnForPrompt } from "./roundtable";
 
 // ["a", "b", "c"] -> "a, b, and c"
 function joinList(items: string[]): string {
@@ -31,9 +31,7 @@ function buildTranscript(session: RoundtableSession): string {
   let transcript = `BRIEF: ${session.brief}\n\n`;
   session.rounds.forEach((round, i) => {
     transcript += `=== ROUND ${i + 1}: ${ROUND_TITLES[i] ?? `Round ${i + 1}`} ===\n\n`;
-    for (const r of round) {
-      transcript += `${r.displayName}:\n${r.content}\n\n`;
-    }
+    for (const r of round) transcript += turnForPrompt(r);
   });
   return transcript;
 }

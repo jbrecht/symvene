@@ -14,6 +14,29 @@ export const ROUND_TITLES = [
   "Recommendations",
 ] as const;
 
+// Personas ask for 200–300 words; this leaves room for a rebuttal that runs several times that.
+export const EXPERT_MAX_TOKENS = 2048;
+
+// Shown wherever a truncated turn is displayed, exported or handed to a model.
+export const CUT_OFF_NOTE = "Cut off at the response length limit: the end of this turn is missing.";
+
+// A turn as later experts and the synthesis read it, so a cut-off turn isn't taken as complete.
+export function turnForPrompt(r: ExpertResponse): string {
+  const body = r.truncated ? `${r.content}\n[${CUT_OFF_NOTE}]` : r.content;
+  return `${r.displayName}:\n${body}\n\n`;
+}
+
+// Fold a finished turn's flags into rounds built up from streamed text (onTurnStart/onText),
+// so what the UI shows and exports carries `truncated` too. Returns new arrays.
+export function markTurnEnd(rounds: ExpertResponse[][], response: ExpertResponse): ExpertResponse[][] {
+  if (!response.truncated) return rounds;
+  return rounds.map((round, i) =>
+    i !== response.round - 1
+      ? round
+      : round.map((t) => (t.expertId === response.expertId ? { ...t, truncated: true } : t))
+  );
+}
+
 export interface RoundtableCallbacks {
   onPhase?(roundIndex: number, title: string): void;
   onTurnStart?(expert: Expert, round: number): void;
@@ -37,16 +60,12 @@ function buildPrompt(
 
   completedRounds.forEach((round, i) => {
     prompt += `=== ROUND ${i + 1}: ${ROUND_TITLES[i] ?? `Round ${i + 1}`} ===\n\n`;
-    for (const r of round) {
-      prompt += `${r.displayName}:\n${r.content}\n\n`;
-    }
+    for (const r of round) prompt += turnForPrompt(r);
   });
 
   if (currentRound.length > 0) {
     prompt += `=== ROUND ${roundIndex + 1} SO FAR ===\n\n`;
-    for (const r of currentRound) {
-      prompt += `${r.displayName}:\n${r.content}\n\n`;
-    }
+    for (const r of currentRound) prompt += turnForPrompt(r);
   }
 
   prompt += ROUND_INSTRUCTIONS[roundIndex] ?? ROUND_INSTRUCTIONS[ROUND_INSTRUCTIONS.length - 1];
@@ -70,7 +89,7 @@ async function callExpert(
 
   const stream = client.messages.stream({
     model: expert.model,
-    max_tokens: 1024,
+    max_tokens: EXPERT_MAX_TOKENS,
     system: expert.systemPrompt,
     messages: [{ role: "user", content: userMessage }],
   });
@@ -80,13 +99,14 @@ async function callExpert(
     content += delta;
     cb.onText?.(expert, round, delta);
   });
-  await stream.finalMessage();
+  const final = await stream.finalMessage();
 
   const response: ExpertResponse = {
     expertId: expert.id,
     displayName: expert.displayName,
     round,
     content,
+    ...(final.stop_reason === "max_tokens" ? { truncated: true } : {}),
   };
   cb.onTurnEnd?.(response);
   return response;

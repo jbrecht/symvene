@@ -15,6 +15,8 @@ export interface ExpertResponse {
   displayName: string;
   round: number; // 1-indexed
   content: string;
+  // Set when the turn hit the token limit, so `content` stops before the expert finished.
+  truncated?: boolean;
 }
 
 // The complete record of a roundtable session.
