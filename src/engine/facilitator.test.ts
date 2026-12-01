@@ -60,7 +60,7 @@ describe("normalizeExperts", () => {
   });
 
   it("tolerates missing optional fields from a malformed tool call", () => {
-    const [e] = normalizeExperts([{} as never]);
+    const [e] = normalizeExperts([{}]);
     expect(e).toEqual({
       id: "expert-1",
       displayName: "Expert 1",
@@ -72,5 +72,49 @@ describe("normalizeExperts", () => {
 
   it("returns an empty panel for an empty proposal", () => {
     expect(normalizeExperts([])).toEqual([]);
+  });
+
+  it("returns an empty panel when experts isn't an array", () => {
+    expect(normalizeExperts(undefined)).toEqual([]);
+    expect(normalizeExperts(null)).toEqual([]);
+    expect(normalizeExperts("Dr. Chen")).toEqual([]);
+    expect(normalizeExperts({ id: "chen" })).toEqual([]);
+  });
+
+  it("drops informationNeeds entries that aren't strings", () => {
+    const [e] = normalizeExperts([
+      { id: "a", displayName: "A", systemPrompt: "", informationNeeds: ["cost data", 42, null, { q: 1 }, "  "] },
+    ]);
+    expect(e.informationNeeds).toEqual(["cost data"]);
+  });
+
+  it("treats a non-array informationNeeds as none", () => {
+    const [e] = normalizeExperts([{ id: "a", displayName: "A", systemPrompt: "", informationNeeds: "cost data" }]);
+    expect(e.informationNeeds).toEqual([]);
+  });
+
+  it("gives a non-string displayName and id the positional fallback", () => {
+    const [e] = normalizeExperts([{ id: 7, displayName: { first: "Ada" }, systemPrompt: "" }]);
+    expect(e.id).toBe("expert-1");
+    expect(e.displayName).toBe("Expert 1");
+  });
+
+  it("drops a non-string systemPrompt", () => {
+    const [e] = normalizeExperts([{ id: "a", displayName: "A", systemPrompt: ["be terse"] }]);
+    expect(e.systemPrompt).toBe("");
+  });
+
+  it("falls back to the display name when the id slugifies to nothing", () => {
+    const [e] = normalizeExperts([{ id: "!!!", displayName: "Ada", systemPrompt: "" }]);
+    expect(e.id).toBe("ada");
+  });
+
+  it("treats an expert that isn't an object as one with no fields", () => {
+    const experts = normalizeExperts([null, "Dr. Chen", { id: "b", displayName: "B", systemPrompt: "" }]);
+    expect(experts.map((e) => [e.id, e.displayName])).toEqual([
+      ["expert-1", "Expert 1"],
+      ["expert-2", "Expert 2"],
+      ["b", "B"],
+    ]);
   });
 });

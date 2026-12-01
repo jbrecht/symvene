@@ -41,11 +41,16 @@ export function chunkText(text: string, options: ChunkOptions = {}): string[] {
 
   const chunks: string[] = [];
   let current = "";
+  // True while `current` holds only the overlap seeded from an oversized block's last
+  // window: that text is already in a chunk, so it is never emitted on its own. It still
+  // seeds the next block, like any carried overlap, even past the soft target.
+  let carryOnly = false;
 
   const flush = () => {
     const trimmed = current.trim();
-    if (trimmed) chunks.push(trimmed);
+    if (trimmed && !carryOnly) chunks.push(trimmed);
     current = "";
+    carryOnly = false;
   };
 
   for (const block of blocks) {
@@ -55,6 +60,7 @@ export function chunkText(text: string, options: ChunkOptions = {}): string[] {
       for (const piece of windowSplit(block, maxChars, overlap)) chunks.push(piece);
       // Seed the next chunk with overlap from the last window piece.
       current = tail(chunks[chunks.length - 1] ?? "", overlap);
+      carryOnly = true;
       continue;
     }
 
@@ -65,6 +71,7 @@ export function chunkText(text: string, options: ChunkOptions = {}): string[] {
     }
 
     current = current ? `${current}\n\n${block}` : block;
+    carryOnly = false;
   }
 
   flush();

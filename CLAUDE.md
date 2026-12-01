@@ -100,7 +100,7 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   best (a brief-framed core), the lens slots are the lens searches' hits reranked against the
   lens alone and scoring at least `LENS_MIN_SCORE` (set from one real corpus; unfilled slots go back to
   the brief rerank), and no passage contains, or is contained in, another from the same
-  document (partial overlaps between neighbouring chunks remain; see #20).
+  document (the partial overlap `chunkText` carries between neighbouring chunks remains).
   Rerank failure degrades: without the brief rerank the core uses the first search's cosine
   order; without the lens rerank there are no lens slots. A `console.debug` line per reranked
   expert shows the lens scores and picks, for calibrating the floor. `DEFAULT_TOP_K`.

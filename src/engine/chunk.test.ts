@@ -54,31 +54,36 @@ describe("chunkText", () => {
     expect(chunkText(`${"x".repeat(1300)}\n\nnext`).map((c) => c.length)).toEqual([1200, 250, 156]);
   });
 
-  // Known bug: an oversized paragraph that ends the document, or is followed by one that
-  // doesn't fit beside its overlap tail (another oversized one), gets an extra chunk that
-  // is only that tail, a near-duplicate that costs an embedding and can be cited as a
-  // source. Each extracted PDF page is one paragraph, so consecutive pages over 1200 chars
-  // hit this. These pin today's output; update them when the bug is fixed.
-  it("currently emits an overlap-only chunk after a trailing oversized paragraph", () => {
+  // Each extracted PDF page is one paragraph, so consecutive pages over the target hit
+  // these paths: the overlap tail seeded after an oversized paragraph is already in its
+  // last window, and must not become a chunk of its own.
+  it("doesn't emit an overlap-only chunk after a trailing oversized paragraph", () => {
     expect(chunkText("abcdefghijklmnopqrstuvwxy", { maxChars: 10, overlap: 2 })).toEqual([
       "abcdefghij",
       "ijklmnopqr",
       "qrstuvwxy",
-      "xy",
     ]);
   });
 
-  it("currently emits an overlap-only chunk after each of consecutive oversized paragraphs", () => {
+  it("doesn't emit an overlap-only chunk between consecutive oversized paragraphs", () => {
     const text = `${"a".repeat(25)}\n\n${"b".repeat(25)}`;
     expect(chunkText(text, { maxChars: 10, overlap: 2 })).toEqual([
       "aaaaaaaaaa",
       "aaaaaaaaaa",
       "aaaaaaaaa",
-      "aa",
       "bbbbbbbbbb",
       "bbbbbbbbbb",
       "bbbbbbbbb",
-      "bb",
+    ]);
+  });
+
+  it("carries the overlap tail into a next paragraph that doesn't fit beside it, without emitting it alone", () => {
+    const text = `${"a".repeat(25)}\n\n${"b".repeat(9)}`;
+    expect(chunkText(text, { maxChars: 10, overlap: 2 })).toEqual([
+      "aaaaaaaaaa",
+      "aaaaaaaaaa",
+      "aaaaaaaaa",
+      "aa\n\nbbbbbbbbb",
     ]);
   });
 });
