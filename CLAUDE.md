@@ -7,8 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 symvene is a **client-side, bring-your-own-key web app**: the user pastes their own
 Anthropic API key, and a panel of deliberately-conflicting AI expert personas debates
 their question across multiple rounds, ending in a neutral synthesis. There is **no
-backend** — the key and all data stay in the browser and are sent only to the Anthropic
-API directly (privacy is a deliberate selling point and removes key-storage liability).
+backend** — the keys and all data stay in the browser. Each key goes only to its own API;
+data goes to the Anthropic API directly, and to Voyage AI when the optional source-material
+features are used (privacy is a deliberate selling point and removes key-storage liability).
 
 It generalizes a pattern proven in a prior bespoke tool, "math-talk" (`~/dev/math-talk`,
 the reference implementation), into a reusable product for any research/decision question.
@@ -90,12 +91,19 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   `formatSources()` (renders chunks into the prompt block).
 - **`rag.ts`** — orchestration: `ingestDocument()` (chunk → embed → assemble, scoped by
   optional `expertId`), `lensQuery(brief, expert)` and `retrieve()`. `lensQuery` builds an
-  expert's `RetrievalQuery`: the brief, plus one search per `informationNeeds` entry (up to 4; or
-  the persona's opening when it has none), and a rerank query framing the brief
-  through that expert's lens. `retrieve()` takes a `RetrievalQuery` or a plain string: one
-  batched embed of the searches → over-retrieve by cosine per search → round-robin merge into
-  a `RERANK_OVERSAMPLE`×k pool → rerank down to k (rerank failure degrades to the
-  first search's cosine order). `DEFAULT_TOP_K`.
+  expert's `RetrievalQuery`: the brief, plus one search per `informationNeeds` entry (up to 4)
+  and one for the persona's opening, a rerank query framing the brief through that expert's
+  lens, and a `lens` text (persona + needs, no brief). `retrieve()` takes a `RetrievalQuery` or
+  a plain string: one batched embed of the searches → over-retrieve by cosine per search →
+  round-robin merge into a `RERANK_OVERSAMPLE`×k pool. A plain string is reranked down to k.
+  With lens slots, two reranks run in parallel: k − `LENS_SLOTS` slots are the brief rerank's
+  best (a brief-framed core), the lens slots are the lens searches' hits reranked against the
+  lens alone and scoring at least `LENS_MIN_SCORE` (provisional; unfilled slots go back to
+  the brief rerank), and no passage contains, or is contained in, another from the same
+  document (partial overlaps between neighbouring chunks remain; see #20).
+  Rerank failure degrades: without the brief rerank the core uses the first search's cosine
+  order; without the lens rerank there are no lens slots. A `console.debug` line per reranked
+  expert shows the lens scores and picks, for calibrating the floor. `DEFAULT_TOP_K`.
 - **`transcript.ts`** — `toMarkdown()` / `transcriptFilename()`: render a finished debate as a
   Markdown document (pure; the component does the file/clipboard side). `toMarkdown` optionally
   embeds generated visuals as ` ```mermaid `/` ```json ` blocks. `exportVisuals(items, toPng)`

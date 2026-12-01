@@ -68,11 +68,12 @@ export function SourcePanel({
           <p className="text-xs leading-relaxed text-neutral-500">
             Shared documents that frame the problem — every expert can draw on them. (Each
             expert can also be given its own private documents on the next screen.) Documents
-            are embedded with Voyage AI (a separate key) and saved only in this browser. While
-            the panel is designed and during the debate, your question, the candidate passages
-            and each expert&apos;s name and evidence needs (or, for an expert without any, the
-            start of its persona) are sent to Voyage to search and rank them. There is no
-            symvene server.
+            are embedded with Voyage AI (a separate key) and saved only in this browser. To
+            search and rank passages, your question and the candidate passages are sent to
+            Voyage while the panel is designed and during the debate; during the debate, so are
+            each expert&apos;s name, evidence needs and the start of its persona (written by the
+            Facilitator from your answers, or by you on the panel screen). There is no symvene
+            server.
           </p>
 
           {!voyageKey ? (
