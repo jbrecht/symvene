@@ -141,13 +141,21 @@ describe("retrieve with a lens", () => {
   });
 
   it("gives lens slots back to the brief when no lens hit reaches the floor", async () => {
-    scores.LENS = { ...lensScores(), [L1.text]: LENS_MIN_SCORE - 0.01, [L2.text]: 0.45 };
+    scores.LENS = { ...lensScores(), [L1.text]: LENS_MIN_SCORE - 0.01, [L2.text]: LENS_MIN_SCORE - 0.05 };
     const result = await retrieve("key", QUERY, CORPUS);
     expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "B4", "B6"]);
   });
 
   it("takes a lens hit scoring exactly the floor", async () => {
     scores.LENS = { ...lensScores(), [L1.text]: LENS_MIN_SCORE, [L2.text]: LENS_MIN_SCORE - 0.01 };
+    const result = await retrieve("key", QUERY, CORPUS);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "L1", "B4"]);
+  });
+
+  it("takes an on-lens score from the real corpus and refuses an unservable lens's best", async () => {
+    // Scores from the #9 re-run: an equity expert's on-lens PISA passage (0.493) and the
+    // best lens score for an expert the corpus had nothing for (0.43).
+    scores.LENS = { ...lensScores(), [L1.text]: 0.493, [L2.text]: 0.43 };
     const result = await retrieve("key", QUERY, CORPUS);
     expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "L1", "B4"]);
   });

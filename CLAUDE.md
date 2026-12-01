@@ -98,7 +98,7 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   round-robin merge into a `RERANK_OVERSAMPLE`×k pool. A plain string is reranked down to k.
   With lens slots, two reranks run in parallel: k − `LENS_SLOTS` slots are the brief rerank's
   best (a brief-framed core), the lens slots are the lens searches' hits reranked against the
-  lens alone and scoring at least `LENS_MIN_SCORE` (provisional; unfilled slots go back to
+  lens alone and scoring at least `LENS_MIN_SCORE` (set from one real corpus; unfilled slots go back to
   the brief rerank), and no passage contains, or is contained in, another from the same
   document (partial overlaps between neighbouring chunks remain; see #20).
   Rerank failure degrades: without the brief rerank the core uses the first search's cosine
