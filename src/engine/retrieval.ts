@@ -31,8 +31,9 @@ export interface DocChunk {
 
 export interface RetrievedChunk {
   chunk: DocChunk;
-  // Cosine similarity in [-1, 1] when produced by `search()`; replaced by the
-  // reranker's relevance score (roughly [0, 1]) when rag.ts reranks.
+  // Cosine similarity in [-1, 1] when produced by `search()`; replaced by a reranker
+  // relevance score (roughly [0, 1]) when rag.ts reranks: the brief rerank for core
+  // slots, the lens rerank for lens slots.
   score: number;
 }
 

@@ -65,18 +65,38 @@ export async function ingestDocument(
 }
 
 // A retrieval query: the texts to search the corpus with (each embedded and searched
-// on its own) and the one text the reranker scores the merged candidates against.
+// on its own), the text the reranker scores the merged candidates against, and
+// optionally the lens the expert's own slots are ranked against.
 export interface RetrievalQuery {
   searches: string[];
   rerank: string;
+  // The expert's perspective with no copy of the brief. Blank or absent: no lens slots.
+  lens?: string;
+  // Who the retrieval is for. Names the debug log; never sent to Voyage.
+  label?: string;
 }
 
-// How much of an expert's persona stands in for its lens when it has no information
-// needs (an expert the user added by hand).
+// How much of an expert's persona goes into its lens.
 const PERSONA_LENS_CHARS = 600;
 
-// The Facilitator asks for 1-4 needs; more would crowd the brief search out of the pool.
+// The Facilitator asks for 1-4 needs. More would crowd the brief search out of the
+// pool: with 4 needs and the persona, the brief already supplies only k - LENS_SLOTS
+// of the merged candidates.
 const MAX_LENS_SEARCHES = 4;
+
+// How many of an expert's k slots go to passages ranked against its lens alone (capped
+// at half of k). The rest are a brief-framed core, so the panel still argues over the
+// question's main facts.
+export const LENS_SLOTS = 2;
+
+// The lowest lens-rerank score a passage needs to take a lens slot; below it the slot
+// goes back to the brief's next-best passage, so a lens the corpus can't serve gets no
+// filler. Voyage publishes no cut-off for rerank-2.5's scores, and their scale varies by
+// lens, so this comes from one real corpus (#9): on-lens passages scored 0.49 and up and
+// a lens the corpus couldn't serve topped out at 0.43, but off-lens pages (front matter,
+// references) scored 0.46-0.57. So the floor only stops a lens with nothing to offer; an
+// off-lens page takes a slot whenever fewer than LENS_SLOTS better hits clear the floor.
+export const LENS_MIN_SCORE = 0.45;
 
 // The first `max` UTF-16 units of `text`, without splitting a surrogate pair.
 function clip(text: string, max: number): string {
@@ -87,12 +107,15 @@ function clip(text: string, max: number): string {
 
 // Shape an expert's retrieval by its lens. The brief is always the first search, as-is,
 // so the question's core passages stay candidates (and `retrieve` falls back to it).
-// Each information need (or, without any, the persona) adds a search of its own. Those
+// Each information need, and the persona's opening, adds a search of its own. Those
 // searches carry no copy of the brief: it would dominate their embeddings and pull back
-// the passages the brief search already found, rather than the evidence it misses. The
-// reranker then scores every candidate against the brief read through the expert's lens,
-// which keeps relevance to the question and is what makes clashing lenses keep different
-// passages.
+// the passages the brief search already found, rather than the evidence it misses.
+// The persona is searched even when there are needs, because the Facilitator writes
+// needs for evidence the shared documents don't obviously cover, while the persona
+// carries the lens itself.
+// Two rankings follow: `rerank` scores every candidate against the brief read through
+// the lens (the brief-framed core), and `lens` scores the lens searches' hits against the
+// perspective alone (the expert's own slots).
 // A blank brief retrieves nothing, as a blank plain-string query does.
 export function lensQuery(
   brief: string,
@@ -106,18 +129,27 @@ export function lensQuery(
     .filter(Boolean)
     .slice(0, MAX_LENS_SEARCHES);
   const persona = clip(expert.systemPrompt.trim(), PERSONA_LENS_CHARS);
-  const lens =
+  const needList = needs.map((n) => `- ${n}`).join("\n");
+  const briefLens =
     needs.length > 0
-      ? `Evidence wanted:\n${needs.map((n) => `- ${n}`).join("\n")}`
+      ? `Evidence wanted:\n${needList}`
       : persona
         ? `Their perspective:\n${persona}`
         : "";
-  const lensSearches = needs.length > 0 ? needs : persona ? [persona] : [];
+  const lensParts = [
+    persona ? `Their perspective:\n${persona}` : "",
+    needs.length > 0 ? `Evidence they want:\n${needList}` : "",
+  ].filter(Boolean);
   return {
-    searches: [brief, ...lensSearches],
-    rerank: lens
-      ? `${brief}\n\nFind the passages that matter most to ${expert.displayName}.\n${lens}`
+    searches: [brief, ...needs, ...(persona ? [persona] : [])],
+    rerank: briefLens
+      ? `${brief}\n\nFind the passages that matter most to ${expert.displayName}.\n${briefLens}`
       : brief,
+    lens:
+      lensParts.length > 0
+        ? `Passages that give ${expert.displayName} evidence for their perspective.\n${lensParts.join("\n")}`
+        : "",
+    label: expert.displayName,
   };
 }
 
@@ -140,19 +172,68 @@ function interleave(lists: RetrievedChunk[][], limit: number): RetrievedChunk[] 
   return pool;
 }
 
+// Rerank `pool` against `query`, returning every candidate best first with the
+// reranker's score.
+async function rankPool(
+  voyageKey: string,
+  query: string,
+  pool: RetrievedChunk[]
+): Promise<RetrievedChunk[]> {
+  const ranked = await rerank(
+    voyageKey,
+    query,
+    pool.map((c) => c.chunk.text),
+    pool.length
+  );
+  return ranked
+    .map((r) => ({ chunk: pool[r.index].chunk, score: r.relevanceScore }))
+    .sort((a, b) => b.score - a.score);
+}
+
+type Conflict = "already chosen" | "duplicate";
+
+// Why `hit` can't join `chosen`: the same chunk, or a passage of the same document
+// whose text contains it or is contained in it (an overlap tail, a repeated row).
+function conflict(chosen: RetrievedChunk[], hit: RetrievedChunk): Conflict | null {
+  const text = hit.chunk.text.trim();
+  for (const c of chosen) {
+    if (c.chunk.id === hit.chunk.id) return "already chosen";
+    if (c.chunk.docId !== hit.chunk.docId) continue;
+    const other = c.chunk.text.trim();
+    if (other.includes(text) || text.includes(other)) return "duplicate";
+  }
+  return null;
+}
+
+function logRow(hit: RetrievedChunk, status: string) {
+  return {
+    score: Math.round(hit.score * 1000) / 1000,
+    doc: hit.chunk.docName,
+    chunk: hit.chunk.index,
+    text: hit.chunk.text.trim().slice(0, 80),
+    status,
+  };
+}
+
 // Retrieve the k chunks most relevant to the query: embed each search text, over-
-// retrieve candidates by cosine similarity and merge them, then rerank the pool down
-// to k with Voyage's cross-encoder. A plain string is searched and reranked as-is.
-// Rerank failure degrades gracefully to the first search's cosine order: the lens
-// searches carry no copy of the brief, so without the reranker to tie their hits back
-// to the question they could inject off-topic passages.
+// retrieve candidates by cosine similarity and merge them, then rerank the pool with
+// Voyage's cross-encoder. A plain string is searched and reranked as-is, down to k.
+// With a lens, k − LENS_SLOTS slots are the brief rerank's best (the core), the lens
+// slots are the lens searches' hits reranked against the lens alone and scoring at
+// least LENS_MIN_SCORE, and any slot left over goes to the brief rerank's next best.
+// No passage repeats another from the same document.
+// Rerank failure degrades gracefully. Without the brief rerank, the core comes from the
+// first search's cosine order; without the lens rerank, there are no lens slots, since
+// the lens searches carry no copy of the brief and unranked hits could be off-topic.
+// Without either, the result is the first search's cosine order.
 export async function retrieve(
   voyageKey: string,
   query: string | RetrievalQuery,
   chunks: DocChunk[],
   k: number = DEFAULT_TOP_K
 ): Promise<RetrievedChunk[]> {
-  const q = typeof query === "string" ? { searches: [query], rerank: query } : query;
+  const q: RetrievalQuery =
+    typeof query === "string" ? { searches: [query], rerank: query } : query;
   const searches = q.searches.filter((t) => t.trim());
   if (chunks.length === 0 || searches.length === 0) return [];
   const embeddings = await embed(voyageKey, searches, "query");
@@ -164,19 +245,101 @@ export async function retrieve(
   // not worth a second API call.
   if (candidates.length <= k) return candidates;
 
-  try {
-    const ranked = await rerank(
-      voyageKey,
-      q.rerank,
-      candidates.map((c) => c.chunk.text),
-      k
+  const lens = q.lens?.trim() ?? "";
+  const lensPool = lens ? interleave(lists.slice(1), poolSize) : [];
+  const lensSlots = lensPool.length > 0 ? Math.min(LENS_SLOTS, Math.floor(k / 2)) : 0;
+
+  if (lensSlots === 0) {
+    if (q.label) {
+      console.debug(`[symvene] retrieval for ${q.label}`, {
+        lensCandidates: !lens
+          ? "no lens"
+          : lensPool.length === 0
+            ? "lens searches found nothing"
+            : "k too small for lens slots",
+      });
+    }
+    try {
+      const ranked = await rerank(
+        voyageKey,
+        q.rerank,
+        candidates.map((c) => c.chunk.text),
+        k
+      );
+      return ranked.map((r) => ({
+        chunk: candidates[r.index].chunk,
+        score: r.relevanceScore,
+      }));
+    } catch (err) {
+      console.warn("Voyage rerank failed; falling back to cosine order", err);
+      return lists[0].slice(0, k);
+    }
+  }
+
+  const [briefRanked, lensRanked] = await Promise.allSettled([
+    rankPool(voyageKey, q.rerank, candidates),
+    rankPool(voyageKey, lens, lensPool),
+  ]);
+  if (briefRanked.status === "rejected" && lensRanked.status === "rejected") {
+    console.warn(
+      "Voyage rerank failed; falling back to cosine order",
+      briefRanked.reason
     );
-    return ranked.map((r) => ({
-      chunk: candidates[r.index].chunk,
-      score: r.relevanceScore,
-    }));
-  } catch (err) {
-    console.warn("Voyage rerank failed; falling back to cosine order", err);
     return lists[0].slice(0, k);
   }
+  if (briefRanked.status === "rejected") {
+    console.warn(
+      "Voyage rerank of the brief failed; its core falls back to cosine order",
+      briefRanked.reason
+    );
+  }
+  if (lensRanked.status === "rejected") {
+    console.warn(
+      "Voyage rerank of the lens failed; no lens slots this time",
+      lensRanked.reason
+    );
+  }
+  const briefOrder =
+    briefRanked.status === "fulfilled" ? briefRanked.value : lists[0];
+  const lensOrder = lensRanked.status === "fulfilled" ? lensRanked.value : [];
+
+  const chosen: RetrievedChunk[] = [];
+  const slotOf = new Map<string, string>();
+  let next = 0;
+  const fillFromBrief = (until: number, slot: string) => {
+    while (chosen.length < until && next < briefOrder.length) {
+      const hit = briefOrder[next++];
+      if (conflict(chosen, hit)) continue;
+      chosen.push(hit);
+      slotOf.set(hit.chunk.id, slot);
+    }
+  };
+
+  fillFromBrief(k - lensSlots, "core");
+  const lensLog = [];
+  let taken = 0;
+  for (const hit of lensOrder) {
+    let status: string;
+    if (hit.score < LENS_MIN_SCORE) status = "below floor";
+    else if (taken >= lensSlots) status = "slots full";
+    else {
+      const why = conflict(chosen, hit);
+      if (why) status = why;
+      else {
+        chosen.push(hit);
+        slotOf.set(hit.chunk.id, "lens");
+        taken++;
+        status = "picked";
+      }
+    }
+    lensLog.push(logRow(hit, status));
+  }
+  fillFromBrief(k, "backfill");
+
+  console.debug(`[symvene] retrieval for ${q.label ?? "query"}`, {
+    picked: chosen.map((hit) => logRow(hit, slotOf.get(hit.chunk.id) ?? "")),
+    lensCandidates:
+      lensRanked.status === "fulfilled" ? lensLog : "lens rerank failed",
+  });
+  return chosen;
 }
