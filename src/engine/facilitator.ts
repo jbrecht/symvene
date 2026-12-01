@@ -11,14 +11,6 @@ export const MIN_EXPERTS = 2;
 export const MAX_EXPERTS = 5;
 export const DEFAULT_EXPERTS = 3;
 
-// A raw expert as the model proposes it — no model id (we assign that ourselves).
-interface ProposedExpert {
-  id: string;
-  displayName: string;
-  systemPrompt: string;
-  informationNeeds?: string[];
-}
-
 const PROPOSE_PANEL_TOOL: Anthropic.Tool = {
   name: "propose_panel",
   description:
@@ -129,22 +121,29 @@ function slugify(value: string, fallback: string): string {
   return slug || fallback;
 }
 
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 // Turn raw proposed experts into engine `Expert`s: assign the expert model and
-// guarantee unique, non-empty ids.
-export function normalizeExperts(raw: ProposedExpert[]): Expert[] {
+// guarantee unique, non-empty ids. The input is the model's tool call, so fields of
+// the wrong type are dropped rather than trusted.
+export function normalizeExperts(raw: unknown): Expert[] {
+  if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
-  return raw.map((e, i) => {
-    let id = slugify(e.id || e.displayName || "", `expert-${i + 1}`);
+  return raw.map((item: unknown, i) => {
+    const e = (item !== null && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const displayName = str(e.displayName).trim();
+    let id = slugify(str(e.id), "") || slugify(displayName, `expert-${i + 1}`);
     while (seen.has(id)) id = `${id}-${i + 1}`;
     seen.add(id);
+    const needs = Array.isArray(e.informationNeeds) ? e.informationNeeds : [];
     return {
       id,
-      displayName: e.displayName?.trim() || `Expert ${i + 1}`,
+      displayName: displayName || `Expert ${i + 1}`,
       model: MODELS.expert,
-      systemPrompt: e.systemPrompt?.trim() ?? "",
-      informationNeeds: (e.informationNeeds ?? [])
-        .map((n) => n.trim())
-        .filter(Boolean),
+      systemPrompt: str(e.systemPrompt).trim(),
+      informationNeeds: needs.map((n) => str(n).trim()).filter(Boolean),
     };
   });
 }
@@ -178,8 +177,8 @@ export async function facilitatorTurn(
   );
 
   if (toolUse) {
-    const input = toolUse.input as { experts?: ProposedExpert[] };
-    const experts = normalizeExperts(input.experts ?? []);
+    const input = toolUse.input as { experts?: unknown } | null;
+    const experts = normalizeExperts(input?.experts);
     const toolResult: Anthropic.MessageParam = {
       role: "user",
       content: [
