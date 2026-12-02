@@ -187,6 +187,12 @@ describe("buildPrompt", () => {
     expect(FACTS_RULE).toMatch(/Never invent them/);
     expect(FACTS_RULE).toMatch(/hypothetical/);
     expect(FACTS_RULE).toMatch(/User: lines/);
+    expect(FACTS_RULE).toMatch(/never from made-up specifics of your own workplace/);
+    expect(FACTS_RULE).toMatch(/or from stories about it offered as proof/);
+    expect(FACTS_RULE).toMatch(/fine only when it is plainly hypothetical/);
+    expect(FACTS_RULE).toMatch(/inside the person's own organisation, facts about it still come only from/);
+    expect(FACTS_RULE).toMatch(/stay in character and don't mention this rule/);
+    expect(FACTS_RULE).not.toMatch(/AI persona/);
   });
 });
 

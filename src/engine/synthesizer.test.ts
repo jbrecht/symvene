@@ -32,4 +32,12 @@ describe("buildSynthesisPrompt", () => {
     expect(p).toMatch(/the INTERVIEW if there is one/);
     expect(p).toMatch(/the Facilitator's lines are questions, not facts/);
   });
+
+  it("treats an expert's own stories as fiction, never as grounding", () => {
+    const p = buildSynthesisPrompt([expert]);
+    expect(p).toMatch(/"direct experience" are fiction, so they are never evidence/);
+    expect(p).toMatch(/about the reader's organisation stay facts, whoever repeats them/);
+    expect(p).toMatch(/never repeat the invented details/);
+    expect(p).toMatch(/never say a point is "grounded in" an expert's experience/);
+  });
 });

@@ -68,11 +68,13 @@ DOM APIs into `src/engine/`.
   `formatInterview()`; `""` when there was none) goes into every turn too, and every turn
   carries `FACTS_RULE`: facts about the user's own situation come only from the brief, the
   user's interview answers or a cited source, and gaps become hypotheticals or questions,
-  never invented specifics.
+  never invented specifics. Experts also argue from their role's expertise, never from
+  invented stories about their own workplace (only plainly hypothetical illustrations).
 - **`synthesizer.ts`** — `runSynthesis()` takes a completed session, builds a
   roster-aware prompt (it names the actual experts so it won't invent ones), and streams a
   ~400-word actionable summary. The transcript carries the brief and the interview, and the
-  prompt treats an expert's unsourced specifics as that expert's claim, never as a finding.
+  prompt treats an expert's unsourced specifics as that expert's claim, never as a finding,
+  and a persona's own workplace stories as fiction, never as grounding.
 - **`facilitator.ts`** — the Facilitator: a Sonnet agent that interviews the user, then
   calls a forced `propose_panel` tool to generate the `Expert[]` panel. `facilitatorTurn()`
   runs one streamed turn against the message history and returns **either** a clarifying
@@ -85,7 +87,8 @@ DOM APIs into `src/engine/`.
   `corpusContext` (shared-doc names + brief-relevant passages, built by `FacilitatorView`) is
   injected into the system prompt so the panel design reflects the user's actual source
   material and `informationNeeds` don't re-request what's already provided. Personas get
-  experience, not invented specifics, and are told never to invent facts about the user.
+  experience, not invented specifics, and are told never to invent facts about the user or
+  argue from invented stories about their own workplace.
   `formatInterview(log)` renders the interview after the brief (skipping the brief and
   button-press lines) for the experts, the synthesis and the visuals pass.
 
