@@ -8,5 +8,5 @@ A single-page React app styled with Tailwind v4 and a dark theme. The user is on
 
 ## Defaults
 - Base branch: `origin/main`.
-- Run `npm run dev -- --port <port> --strictPort` with a port from symvene's range, 3600–3699 (`~/dev/claude-kit/conventions/ports.md`). The main checkout's `npm run dev` may already hold Vite's default 5173. In a fresh worktree run `npm ci` first. Stop the server by its PID when done.
+- Run `npm run dev -- --port <port> --strictPort` with a port from symvene's range, 3600–3699 (`~/dev/rig/conventions/ports.md`). The main checkout's `npm run dev` may already hold Vite's default 5173. In a fresh worktree run `npm ci` first. Stop the server by its PID when done.
 - Reaching anything past key entry needs a real Anthropic API key, and runs cost money. Ask the person for one, or review the key-entry screen and the states you can reach without one, and say what you couldn't see.

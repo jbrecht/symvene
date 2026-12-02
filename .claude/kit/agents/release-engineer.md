@@ -11,4 +11,4 @@ A client-side React 19 + TypeScript 6 + Vite 8 app with no backend. Source is in
 - Nothing runs after you.
 
 ## Worktrees
-A fresh worktree has no `node_modules`: run `npm ci` first. There is no database or other local service. The dev server's port range is 3600–3699 (`~/dev/claude-kit/conventions/ports.md`); the main checkout still uses Vite's default 5173.
+A fresh worktree has no `node_modules`: run `npm ci` first. There is no database or other local service. The dev server's port range is 3600–3699 (`~/dev/rig/conventions/ports.md`); the main checkout still uses Vite's default 5173.
