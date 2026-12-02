@@ -3,10 +3,13 @@ import type Anthropic from "@anthropic-ai/sdk";
 import {
   buildPrompt,
   CUT_OFF_NOTE,
+  EVIDENCE_RULE,
   EXPERT_MAX_TOKENS,
   FACTS_RULE,
+  labelCitations,
   markTurnEnd,
   runRoundtable,
+  turnForPrompt,
 } from "./roundtable";
 import { buildTranscript } from "./synthesizer";
 import type { Expert, ExpertResponse } from "./types";
@@ -139,8 +142,10 @@ describe("markTurnEnd", () => {
   });
 });
 
+const chen = { id: "chen", displayName: "DR. CHEN" };
+
 const prompt = (interview?: string) =>
-  buildPrompt("Why do our students lag on PISA?", [], [], 0, "", "DR. CHEN", interview);
+  buildPrompt("Why do our students lag on PISA?", [], [], 0, "", chen, interview);
 
 describe("buildPrompt", () => {
   it("gives the expert the interview when there is one", () => {
@@ -161,7 +166,7 @@ describe("buildPrompt", () => {
       [{ expertId: "a", displayName: "DR. A", round: 2, content: "Round two view." }],
       1,
       "[Source 1] Passage.",
-      "DR. CHEN",
+      chen,
       "User: Twelve."
     );
     const order = [
@@ -180,7 +185,7 @@ describe("buildPrompt", () => {
   it("forbids inventing facts about the person's situation in every round, grounded or not", () => {
     for (const round of [0, 1, 2]) {
       for (const sources of ["", "[Source 1] Passage."]) {
-        const p = buildPrompt("brief", [], [], round, sources, "DR. CHEN", "User: Twelve.");
+        const p = buildPrompt("brief", [], [], round, sources, chen, "User: Twelve.");
         expect(p).toContain(FACTS_RULE);
       }
     }
@@ -191,6 +196,9 @@ describe("buildPrompt", () => {
     expect(FACTS_RULE).toMatch(/or from stories about it offered as proof/);
     expect(FACTS_RULE).toMatch(/fine only when it is plainly hypothetical/);
     expect(FACTS_RULE).toMatch(/inside the person's own organisation, facts about it still come only from/);
+    expect(FACTS_RULE).toMatch(
+      /written into your own role description counts only when the brief or the interview states it too/
+    );
     expect(FACTS_RULE).toMatch(/stay in character and don't mention this rule/);
     expect(FACTS_RULE).not.toMatch(/AI persona/);
   });
@@ -217,9 +225,117 @@ describe("runRoundtable and the interview", () => {
       expect(content).toContain("User: Twelve.");
       expect(content).toContain(FACTS_RULE);
       // Only expert a is grounded: its turns carry its sources, b's don't.
-      expect(content.includes("[Source 1] Passage.")).toBe(call.system === "You are a.");
-      expect(content.includes("SOURCE MATERIAL")).toBe(call.system === "You are a.");
+      const isA = (call.system as string).startsWith("You are a.");
+      expect(content.includes("[Source 1] Passage.")).toBe(isA);
+      expect(content.includes("SOURCE MATERIAL")).toBe(isA);
     }
     expect(session.interview).toBe("User: Twelve.");
+  });
+});
+
+describe("the expert's system prompt", () => {
+  it("appends the evidence rule to every persona, keeping the full facts rule in the turn", async () => {
+    const quiet = { text: "", stop_reason: "end_turn" };
+    const { client, stream } = fakeClient([quiet, quiet, quiet, quiet]);
+    const panel = [
+      { ...expert("a", "ALICE"), systemPrompt: "You are a. Stay fully in character." },
+      expert("b", "BOB"),
+    ];
+    await runRoundtable(client, "brief", panel, {}, { roundCount: 2, interview: "" });
+
+    const systems = [0, 1, 2, 3].map((i) => params(stream, i).system);
+    expect(systems).toEqual([
+      `You are a. Stay fully in character.\n\n${EVIDENCE_RULE}`,
+      EVIDENCE_RULE,
+      `You are a. Stay fully in character.\n\n${EVIDENCE_RULE}`,
+      EVIDENCE_RULE,
+    ]);
+    for (let i = 0; i < 4; i++) {
+      expect(params(stream, i).messages[0].content).toContain(FACTS_RULE);
+    }
+    expect(EVIDENCE_RULE).toMatch(/invented statistics or first-hand observations/);
+    expect(EVIDENCE_RULE).toMatch(/Cite a source, give a figure as your general estimate, or ask\./);
+  });
+});
+
+describe("labelCitations", () => {
+  it("labels each citation form with its owner", () => {
+    expect(
+      labelCitations("See [Source 3], [Source 1, 3], [Sources 2 and 4] and [Source 2 — notes.pdf].", "DR. OKAFOR")
+    ).toBe(
+      "See [DR. OKAFOR's Source 3], [DR. OKAFOR's Source 1, 3], [DR. OKAFOR's Sources 2 and 4] and [DR. OKAFOR's Source 2 — notes.pdf]."
+    );
+  });
+
+  it("labels lower-case and colon forms too", () => {
+    expect(labelCitations("[source 3] [Sources: 1, 3] [Source:2]", "LEE")).toBe(
+      "[LEE's source 3] [LEE's Sources: 1, 3] [LEE's Source:2]"
+    );
+  });
+
+  it("leaves text without citations, and citations already labelled, as they are", () => {
+    const text = "No sources here. [Cut off] [Note 2] [OKAFOR's Source 3] (Source 4)";
+    expect(labelCitations(text, "MS. CHEN")).toBe(text);
+  });
+
+  it("inserts a name with $ in it literally", () => {
+    expect(labelCitations("[Source 1]", "THE $& CFO")).toBe("[THE $& CFO's Source 1]");
+  });
+});
+
+describe("citations in what an expert reads", () => {
+  const turn = (expertId: string, displayName: string, round: number, content: string): ExpertResponse => ({
+    expertId,
+    displayName,
+    round,
+    content,
+  });
+  const okafor = { id: "okafor", displayName: "DR. OKAFOR" };
+
+  it("labels other experts' citations and keeps the reader's own plain", () => {
+    const p = buildPrompt(
+      "brief",
+      [[turn("chen", "DR. CHEN", 1, "Families matter [Source 1]."), turn("okafor", "DR. OKAFOR", 1, "Pacing [Source 3].")]],
+      [turn("rivera", "RIVERA", 2, "Spending [Source 6]."), turn("lee", "LEE", 2, "No citations.")],
+      1,
+      "[Source 1 — chen.pdf]\nPassage.",
+      chen
+    );
+    expect(p).toContain("DR. CHEN:\nFamilies matter [Source 1].\n\n");
+    expect(p).toContain("DR. OKAFOR:\nPacing [DR. OKAFOR's Source 3].\n\n");
+    expect(p).toContain("RIVERA:\nSpending [RIVERA's Source 6].\n\n");
+    expect(p).toContain("LEE:\nNo citations.\n\n");
+    // The source list itself is the reader's own, unlabelled.
+    expect(p).toContain("[Source 1 — chen.pdf]\nPassage.");
+    expect(p).toMatch(/Cite only this list: a \[NAME's Source N\] in another expert's turn is from that expert's list/);
+    expect(p).toMatch(/credit that point to the expert by name instead, without a \[Source N\]/);
+  });
+
+  it("labels a cut-off turn's citations before the cut-off note", () => {
+    const cut = { ...turn("okafor", "DR. OKAFOR", 1, "Pacing [Source 3] and"), truncated: true };
+    expect(turnForPrompt(cut, chen.id)).toBe(`DR. OKAFOR:\nPacing [DR. OKAFOR's Source 3] and\n[${CUT_OFF_NOTE}]\n\n`);
+    expect(turnForPrompt(cut, okafor.id)).toBe(`DR. OKAFOR:\nPacing [Source 3] and\n[${CUT_OFF_NOTE}]\n\n`);
+  });
+
+  it("labels every citation when there is no reader", () => {
+    expect(turnForPrompt(turn("chen", "DR. CHEN", 1, "[Source 1]"))).toBe("DR. CHEN:\n[DR. CHEN's Source 1]\n\n");
+  });
+
+  it("gives each expert in a run its own turns plain and the others' labelled", async () => {
+    const { client, stream } = fakeClient([
+      { text: "Families [Source 1].", stop_reason: "end_turn" },
+      { text: "Pacing [Source 3].", stop_reason: "end_turn" },
+      { text: "", stop_reason: "end_turn" },
+      { text: "", stop_reason: "end_turn" },
+    ]);
+    await runRoundtable(client, "brief", [expert("chen", "DR. CHEN"), expert("okafor", "DR. OKAFOR")], {}, {
+      roundCount: 2,
+      interview: "",
+    });
+    const okaforFirst = params(stream, 1).messages[0].content as string;
+    const chenSecond = params(stream, 2).messages[0].content as string;
+    expect(okaforFirst).toContain("[DR. CHEN's Source 1]");
+    expect(chenSecond).toContain("DR. CHEN:\nFamilies [Source 1].");
+    expect(chenSecond).toContain("DR. OKAFOR:\nPacing [DR. OKAFOR's Source 3].");
   });
 });
