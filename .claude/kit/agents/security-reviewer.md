@@ -16,7 +16,7 @@ A client-side, bring-your-own-key app with no backend. The user's Anthropic key 
 - New dependencies that phone home or load remote code.
 
 **Untrusted content rendered into the page**
-- Model output and document text reach the DOM through `react-markdown` (`src/components/Markdown.tsx`), Mermaid (`src/components/MermaidDiagram.tsx`, `dangerouslySetInnerHTML` of mermaid's SVG with `securityLevel: "strict"`) and Vega-Lite specs (`src/components/VegaChart.tsx`). Flag raw HTML being enabled (`rehype-raw`, `allowDangerousHtml`), `securityLevel` loosened, Vega specs able to load remote data or run expressions that reach the page, and `javascript:` URLs in rendered links. Any XSS here can read the key from `localStorage`.
+- Model output and document text reach the DOM through `react-markdown` (`src/components/Markdown.tsx`), Mermaid (`src/components/MermaidDiagram.tsx`, rendered with `securityLevel: "strict"` and shown as a `data:` `<img>`) and Vega-Lite specs (`src/lib/vegaRender.ts`, the only `vega-embed` call), behind the guards in `src/engine/renderGuard.ts` and the Content-Security-Policy in `src/lib/csp.ts`. Flag raw HTML being enabled (`rehype-raw`, `allowDangerousHtml`), `securityLevel` loosened, Vega specs able to load remote data or run expressions that reach the page, and `javascript:` URLs in rendered links. Any XSS here can read the key from `localStorage`.
 - Prompt injection from uploaded documents or retrieved chunks steering the model into emitting such payloads.
 
 ## Skills to load

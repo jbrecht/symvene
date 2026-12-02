@@ -7,6 +7,7 @@ const CITE_HREF = /^#cite-(\d+)$/;
 
 // Renders model output (expert turns, synthesis) as Markdown instead of raw text.
 // Styled with Tailwind's typography plugin, tuned compact for the dark theme.
+// Images render as a note carrying their alt text, so nothing the text names is loaded.
 // When `onCitation` is given, `[Source N]` mentions become clickable and report the
 // cited source number; without it they stay plain text.
 export function Markdown({
@@ -24,8 +25,15 @@ export function Markdown({
     <div className="prose prose-sm prose-invert max-w-none leading-relaxed prose-headings:font-semibold prose-headings:text-white prose-headings:mt-3 prose-headings:mb-1 prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-strong:text-white prose-hr:my-3 prose-hr:border-neutral-800 prose-a:text-violet-400">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        components={
-          !onCitation ? undefined : {
+        components={{
+          // Never an <img>: the browser would request whatever URL the text names. A marked
+          // note stands in for it, so the alt text doesn't read as the expert's own words.
+          img: ({ alt }) => (
+            <span className="text-neutral-400 italic">
+              [{alt ? `Image: ${alt}` : "Image not shown"}]
+            </span>
+          ),
+          ...(onCitation && {
             a({ href, title, children: label }) {
               const cite = href?.match(CITE_HREF);
               if (!cite) {
@@ -50,8 +58,8 @@ export function Markdown({
                 </a>
               );
             },
-          }
-        }
+          }),
+        }}
       >
         {source}
       </ReactMarkdown>

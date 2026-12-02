@@ -13,3 +13,10 @@ body {
   color: #e7e5ec;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+
+/* A chart spec is model-written, and Vega writes a mark's `cursor` value straight into an
+   inline style; a url() there would be a request. */
+.vega-embed,
+.vega-embed * {
+  cursor: default !important;
+}

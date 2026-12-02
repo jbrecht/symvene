@@ -45,7 +45,12 @@ export function Visuals({
                   {status}
                 </p>
               ) : v.type === "mermaid" ? (
-                <MermaidDiagram spec={v.spec} onError={(m) => onRenderError?.(i, m)} />
+                <MermaidDiagram
+                  spec={v.spec}
+                  title={v.title}
+                  caption={v.caption}
+                  onError={(m) => onRenderError?.(i, m)}
+                />
               ) : (
                 <VegaChart spec={v.spec} onError={(m) => onRenderError?.(i, m)} />
               )}

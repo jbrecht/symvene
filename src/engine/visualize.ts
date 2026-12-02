@@ -68,6 +68,8 @@ Two kinds:
 - mermaid — structural/argument diagrams. Strong defaults: a view of where the experts agree vs. disagree, and a recommendation 2x2 using Mermaid's quadrantChart. Flowcharts of how factors connect are also fine. Use valid Mermaid syntax and concise labels.
 - vega_lite — a data chart, ONLY when the debate contains real, comparable numbers. Use exactly the numbers stated in the transcript; never invent, estimate, or extrapolate data. Put the data inline (data.values) and name the source in the caption. If there are no real numbers, produce no data chart. A number an expert states without citing a source is that expert's claim, not real data: never chart it. Only numbers from the brief, the user's own answers in the interview (the User: lines), or source material an expert cited count as real.
 
+Nothing in a spec may be loaded or linked: no URLs (other than a Vega-Lite $schema), images, links, click handlers, CSS url() values or HTML tags (other than <br/> in a Mermaid label), and in Mermaid no %%{ }%% directives, front matter, @{ } blocks, $$ math, backslashes (use <br/> for a line break), percent escapes or special space characters (plain spaces only), and no line where the word properties, links or details is followed by a colon, even inside a label. A chart spec has no backslash character inside any string value. A spec that has any of these is rejected.
+
 Keep it to the few visuals that earn their place (usually 1-3). Prefer clarity over cleverness. Make every spec complete and valid.`;
 
 export async function generateVisualizations(
@@ -165,7 +167,9 @@ const REPAIR_VISUALIZATION_TOOL: Anthropic.Tool = {
 
 const REPAIR_SYSTEM = `You fix visualization specs that failed to render. You are given the spec, its type, and the renderer's error. Return a corrected spec that renders.
 
-Fix only what makes it fail (syntax, structure, unsupported features). Keep the same meaning, labels, and every data value exactly as given: never add, drop, estimate, or change data. If a construct can't be made valid, replace it with the simplest valid equivalent that shows the same thing.`;
+Fix only what makes it fail (syntax, structure, unsupported features). Keep the same meaning, labels, and every data value exactly as given: never add, drop, estimate, or change data. If a construct can't be made valid, replace it with the simplest valid equivalent that shows the same thing.
+
+Nothing in a spec may be loaded or linked: no URLs (other than a Vega-Lite $schema), images, links, click handlers, CSS url() values or HTML tags (other than <br/> in a Mermaid label), and in Mermaid no %%{ }%% directives, front matter, @{ } blocks, $$ math, backslashes (use <br/> for a line break), percent escapes or special space characters (plain spaces only), and no line where the word properties, links or details is followed by a colon, even inside a label. A chart spec has no backslash character inside any string value. A chart's data must be inline in data.values. When the error says the spec has one of these, remove it and keep the rest. If the data or content the visual needs isn't in the spec itself (it was a URL or an image), don't invent it: return the spec unchanged.`;
 
 // Pull the repaired spec out of the tool input, unwrapping a Markdown code fence if the model
 // added one. Null when it's missing, blank, or unchanged (an unchanged spec would only fail
