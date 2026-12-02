@@ -17,7 +17,7 @@ export function PanelReview({
   onStart,
   onRegenerate,
   onSavePanel,
-  initiallySaved = false,
+  savedName,
 }: {
   experts: Expert[];
   onExpertsChange: (experts: Expert[]) => void;
@@ -28,12 +28,15 @@ export function PanelReview({
   onStart: () => void;
   onRegenerate?: () => void;
   onSavePanel?: (name: string) => void;
-  initiallySaved?: boolean; // true when the panel was loaded from the store (already saved)
+  savedName?: string; // set when the panel was loaded from the store (already saved)
 }) {
-  const [panelName, setPanelName] = useState("");
+  const [panelName, setPanelName] = useState(savedName ?? "");
   const [saved, setSaved] = useState(false);
   // Have we saved this panel at least once? A panel loaded from the store counts.
-  const [hasSaved, setHasSaved] = useState(initiallySaved);
+  const [hasSaved, setHasSaved] = useState(savedName !== undefined);
+  // The name it was last saved (or loaded) under. Every save makes a new copy, so saving
+  // again with no edits and the same name would only duplicate it.
+  const [lastSavedName, setLastSavedName] = useState(savedName);
   // Edits since the last save (or since load) — re-arms the "save before running?" nag.
   const [dirty, setDirty] = useState(false);
   const [confirmingStart, setConfirmingStart] = useState(false); // "save before running?" nag
@@ -77,6 +80,7 @@ export function PanelReview({
     if (!name || !onSavePanel) return;
     onSavePanel(name);
     setHasSaved(true);
+    setLastSavedName(name);
     setDirty(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -97,6 +101,8 @@ export function PanelReview({
     }
     setConfirmingStart(true);
   }
+
+  const canSave = !!panelName.trim() && (dirty || panelName.trim() !== lastSavedName);
 
   const canStart =
     experts.length >= MIN_EXPERTS &&
@@ -228,7 +234,7 @@ export function PanelReview({
         <div className="space-y-2 rounded-lg border border-amber-900 bg-amber-950/20 p-3">
           <p className="text-xs text-amber-200">
             {hasSaved
-              ? "This panel has unsaved changes — they’ll be lost once you leave. Name and save it below to keep them, or run it anyway."
+              ? "This panel has unsaved changes — they’ll be lost once you leave. Save them as a new panel below, or run it anyway."
               : "This panel isn’t saved — it and its documents will be lost once you leave. Name and save it below to reuse it later, or run it anyway."}
           </p>
           <div className="flex items-center gap-3">
@@ -249,22 +255,42 @@ export function PanelReview({
       )}
 
       {onSavePanel && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label
+            htmlFor="panel-save-name"
+            className="whitespace-nowrap text-xs font-medium text-neutral-400"
+          >
+            Panel name
+          </label>
           <input
+            id="panel-save-name"
             value={panelName}
             onChange={(e) => setPanelName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && save()}
+            onKeyDown={(e) => e.key === "Enter" && canSave && save()}
             placeholder="Name this panel to save it (with its documents)…"
             className={`flex-1 rounded-lg border bg-neutral-950 px-3 py-1.5 text-xs text-white outline-none focus:border-violet-500 ${
               confirmingStart ? "border-amber-700" : "border-neutral-800"
             }`}
           />
           <button
-            onClick={save}
-            disabled={!panelName.trim()}
-            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
+            onClick={() => canSave && save()}
+            disabled={!canSave && !saved}
+            title={
+              !canSave && !saved && hasSaved
+                ? "Edit the panel or change its name to save it as a new panel"
+                : undefined
+            }
+            className="whitespace-nowrap rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
           >
-            {saved ? "Saved ✓" : confirmingStart ? "Save & start" : "Save panel"}
+            {saved && !canSave
+              ? "Saved ✓"
+              : confirmingStart
+                ? hasSaved
+                  ? "Save as new & start"
+                  : "Save & start"
+                : hasSaved
+                  ? "Save as new panel"
+                  : "Save panel"}
           </button>
         </div>
       )}
