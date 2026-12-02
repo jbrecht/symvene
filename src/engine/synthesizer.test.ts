@@ -40,4 +40,11 @@ describe("buildSynthesisPrompt", () => {
     expect(p).toMatch(/never repeat the invented details/);
     expect(p).toMatch(/never say a point is "grounded in" an expert's experience/);
   });
+
+  it("credits a figure only to the expert whose turn states it", () => {
+    const p = buildSynthesisPrompt([expert]);
+    expect(p).toMatch(/Credit a specific figure .* only to the expert whose own turn states it/);
+    expect(p).toMatch(/If you aren't sure who said it, give the figure without a name, but still as an expert's estimate/);
+    expect(p).toMatch(/never as established/);
+  });
 });

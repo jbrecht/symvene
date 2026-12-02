@@ -66,8 +66,12 @@ export function chunkText(text: string, options: ChunkOptions = {}): string[] {
 
     if (current && current.length + block.length + 2 > maxChars) {
       const carry = tail(current, overlap);
-      flush();
-      current = carry;
+      // A carry that is all of `current` (a short heading, say) would be emitted alone and
+      // again in the next chunk, so it only seeds the next chunk, even past the soft target.
+      if (carry !== current) {
+        flush();
+        current = carry;
+      }
     }
 
     current = current ? `${current}\n\n${block}` : block;
