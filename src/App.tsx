@@ -16,7 +16,7 @@ type Stage =
   | { name: "compose" }
   | { name: "facilitate"; brief: string; expertCount: number | null }
   | { name: "review"; brief: string; experts: Expert[] }
-  | { name: "roundtable"; brief: string; experts: Expert[] };
+  | { name: "roundtable"; brief: string; experts: Expert[]; interview: string };
 
 const COUNT_OPTIONS = Array.from(
   { length: MAX_EXPERTS - MIN_EXPERTS + 1 },
@@ -227,8 +227,8 @@ function App() {
               voyageKey={voyageKey}
               expertDocs={docs.filter((d) => d.expertId != null)}
               sharedChunks={chunks.filter((c) => c.expertId == null)}
-              onPanelReady={(experts) =>
-                setStage({ name: "roundtable", brief: stage.brief, experts })
+              onPanelReady={(experts, interview) =>
+                setStage({ name: "roundtable", brief: stage.brief, experts, interview })
               }
               onBack={() => setStage({ name: "compose" })}
               onExpertDocIngested={handleDocIngested}
@@ -250,7 +250,12 @@ function App() {
                 onExpertDocIngested={handleDocIngested}
                 onRemoveDoc={handleRemoveDoc}
                 onStart={() =>
-                  setStage({ name: "roundtable", brief: stage.brief, experts: stage.experts })
+                  setStage({
+                    name: "roundtable",
+                    brief: stage.brief,
+                    experts: stage.experts,
+                    interview: "",
+                  })
                 }
                 onSavePanel={(name) => handleSavePanel(name, stage.experts)}
                 initiallySaved
@@ -270,6 +275,7 @@ function App() {
                 apiKey={apiKey}
                 experts={stage.experts}
                 brief={stage.brief}
+                interview={stage.interview}
                 voyageKey={voyageKey}
                 chunks={chunks}
               />

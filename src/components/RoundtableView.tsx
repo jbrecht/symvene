@@ -100,12 +100,14 @@ export function RoundtableView({
   apiKey,
   experts,
   brief,
+  interview,
   voyageKey,
   chunks,
 }: {
   apiKey: string;
   experts: Expert[];
   brief: string;
+  interview: string; // the Facilitator interview; "" when there was none
   voyageKey: string | null;
   chunks: DocChunk[];
 }) {
@@ -144,6 +146,7 @@ export function RoundtableView({
     try {
       const items = await generateVisualizations(makeClient(apiKey), {
         brief,
+        interview,
         experts,
         rounds: state.rounds,
         synthesis: state.synthesis,
@@ -278,7 +281,7 @@ export function RoundtableView({
             setState((s) => ({ ...s, rounds: markTurnEnd(s.rounds, response) }));
           },
         },
-        { sourcesFor: (id) => sourcesByExpert[id] ?? "" }
+        { sourcesFor: (id) => sourcesByExpert[id] ?? "", interview }
       );
 
       setState((s) => ({ ...s, status: "synthesizing" }));

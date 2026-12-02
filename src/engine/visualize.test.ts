@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   applyRepair,
+  generateVisualizations,
   onRenderFailure,
   parseRepairedSpec,
   repairVisualization,
@@ -170,5 +171,21 @@ describe("tryRepair", () => {
       { type: "tool_use", id: "t1", name: "repair_visualization", input: { spec: "graph TD\n  A-->B" } },
     ]);
     expect(await tryRepair(client, viz, "err")).toBe("graph TD\n  A-->B");
+  });
+});
+
+describe("generateVisualizations", () => {
+  it("sends the interview and forbids charting an expert's unsourced numbers", async () => {
+    const { client, stream } = fakeClient([]);
+    await generateVisualizations(client, {
+      brief: "brief",
+      interview: "User: Twelve schools.",
+      experts: [],
+      rounds: [],
+      synthesis: "Summary.",
+    });
+    const params = (stream.mock.calls[0] as unknown[])[0] as Anthropic.MessageCreateParams;
+    expect(params.messages[0].content as string).toContain("INTERVIEW:\nUser: Twelve schools.");
+    expect(params.system as string).toMatch(/without citing a source is that expert's claim, not real data: never chart it/);
   });
 });

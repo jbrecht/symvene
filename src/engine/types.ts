@@ -22,6 +22,9 @@ export interface ExpertResponse {
 // The complete record of a roundtable session.
 export interface RoundtableSession {
   brief: string;
+  // The Facilitator interview after the brief, as formatInterview renders it; "" when there
+  // was none (a saved panel, or a Facilitator that went straight to the panel).
+  interview: string;
   experts: Expert[];
   rounds: ExpertResponse[][]; // rounds[i] = all expert responses for round i+1
   synthesis: string;
