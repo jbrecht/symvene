@@ -15,7 +15,7 @@ import { loadPanels, savePanel, deletePanel, type SavedPanel } from "./lib/panel
 type Stage =
   | { name: "compose" }
   | { name: "facilitate"; brief: string; expertCount: number | null }
-  | { name: "review"; brief: string; experts: Expert[] }
+  | { name: "review"; brief: string; experts: Expert[]; panelName: string }
   | { name: "roundtable"; brief: string; experts: Expert[]; interview: string };
 
 const COUNT_OPTIONS = Array.from(
@@ -113,7 +113,12 @@ function App() {
   function handleUsePanel(panel: SavedPanel) {
     setDocs((d) => [...d.filter((x) => x.expertId == null), ...panel.docs]);
     setChunks((c) => [...c.filter((x) => x.expertId == null), ...panel.chunks]);
-    setStage({ name: "review", brief: brief.trim(), experts: panel.experts });
+    setStage({
+      name: "review",
+      brief: brief.trim(),
+      experts: panel.experts,
+      panelName: panel.name,
+    });
   }
 
   async function handleDeletePanel(id: string) {
@@ -242,9 +247,7 @@ function App() {
             <>
               <PanelReview
                 experts={stage.experts}
-                onExpertsChange={(experts) =>
-                  setStage({ name: "review", brief: stage.brief, experts })
-                }
+                onExpertsChange={(experts) => setStage({ ...stage, experts })}
                 voyageKey={voyageKey}
                 expertDocs={docs.filter((d) => d.expertId != null)}
                 onExpertDocIngested={handleDocIngested}
@@ -258,7 +261,7 @@ function App() {
                   })
                 }
                 onSavePanel={(name) => handleSavePanel(name, stage.experts)}
-                initiallySaved
+                savedName={stage.panelName}
               />
               <button
                 onClick={() => setStage({ name: "compose" })}
