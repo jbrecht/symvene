@@ -60,7 +60,11 @@ DOM APIs into `src/engine/`.
   driven by these parallel arrays. Each turn is streamed; progress is reported via the
   `RoundtableCallbacks` (`onPhase`/`onTurnStart`/`onText`/`onTurnEnd`). The optional
   `opts.sourcesFor(expertId)` returns a **per-expert** RAG block, injected into that expert's
-  turns with an instruction to ground claims in it and cite `[Source N]`. A turn that hits
+  turns with an instruction to ground claims in it and cite `[Source N]` from its own list.
+  In what an expert reads, other experts' citations are labelled `[NAME's Source N]`
+  (`labelCitations`, via `turnForPrompt`); its own turns keep plain `[Source N]`, and the
+  synthesis and visualize transcript labels every citation. The on-screen turns and the
+  export keep the plain form. A turn that hits
   `EXPERT_MAX_TOKENS` (`stop_reason: "max_tokens"`) is marked `truncated` (`markTurnEnd`
   carries the flag into the UI's streamed rounds), and `CUT_OFF_NOTE` follows it in the turn
   card, in the export, and in the transcript that later turns, the synthesis and the
@@ -68,8 +72,12 @@ DOM APIs into `src/engine/`.
   `formatInterview()`; `""` when there was none) goes into every turn too, and every turn
   carries `FACTS_RULE`: facts about the user's own situation come only from the brief, the
   user's interview answers or a cited source, and gaps become hypotheticals or questions,
-  never invented specifics. Experts also argue from their role's expertise, never from
+  never invented specifics; a fact about the user written into an expert's own persona counts
+  only when the brief or the interview states it (a saved panel's persona may carry an old
+  interview's facts). Experts also argue from their role's expertise, never from
   invented stories about their own workplace (only plainly hypothetical illustrations).
+  `callExpert` appends `EVIDENCE_RULE` (no invented statistics or first-hand observations
+  as evidence) to every persona's system prompt at run time, saved panels included.
 - **`synthesizer.ts`** — `runSynthesis()` takes a completed session, builds a
   roster-aware prompt (it names the actual experts so it won't invent ones), and streams a
   ~400-word actionable summary. The transcript carries the brief and the interview, and the

@@ -20,6 +20,20 @@ describe("buildTranscript", () => {
     expect(t.indexOf("User: We run twelve schools.")).toBeLessThan(t.indexOf("=== ROUND 1"));
   });
 
+  it("labels every citation with the expert whose source list it comes from", () => {
+    const t = buildTranscript({
+      ...session(""),
+      rounds: [
+        [
+          { expertId: "chen", displayName: "DR. CHEN", round: 1, content: "Families [Source 1]." },
+          { expertId: "okafor", displayName: "DR. OKAFOR", round: 1, content: "No citations." },
+        ],
+      ],
+    });
+    expect(t).toContain("DR. CHEN:\nFamilies [DR. CHEN's Source 1].\n\n");
+    expect(t).toContain("DR. OKAFOR:\nNo citations.\n\n");
+  });
+
   it("leaves the interview out when there was none", () => {
     expect(buildTranscript(session(""))).not.toContain("INTERVIEW");
   });
@@ -39,6 +53,12 @@ describe("buildSynthesisPrompt", () => {
     expect(p).toMatch(/about the reader's organisation stay facts, whoever repeats them/);
     expect(p).toMatch(/never repeat the invented details/);
     expect(p).toMatch(/never say a point is "grounded in" an expert's experience/);
+  });
+
+  it("names the labelled citation form and forbids repeating one", () => {
+    const p = buildSynthesisPrompt([expert]);
+    expect(p).toMatch(/labels every citation with the expert it belongs to, as \[NAME's Source N\]/);
+    expect(p).toMatch(/Never repeat a citation in your summary/);
   });
 
   it("credits a figure only to the expert whose turn states it", () => {

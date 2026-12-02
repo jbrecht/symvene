@@ -20,9 +20,20 @@ export const EXPERT_MAX_TOKENS = 2048;
 // Shown wherever a truncated turn is displayed, exported or handed to a model.
 export const CUT_OFF_NOTE = "Cut off at the response length limit: the end of this turn is missing.";
 
+// "[Source 3]", "[source 1, 3]", "[Sources: 2 and 4]", "[Source 2 — notes.pdf]".
+const CITATION = /\[(Sources?:?\s*\d[^[\]\n]*)\]/gi;
+
+// Each expert's [Source N] numbers index its own source list, so a reader who sees another
+// expert's bare [Source 3] cites it against the wrong list (#54).
+export function labelCitations(text: string, owner: string): string {
+  return text.replace(CITATION, (_, cite: string) => `[${owner}'s ${cite}]`);
+}
+
 // A turn as later experts and the synthesis read it, so a cut-off turn isn't taken as complete.
-export function turnForPrompt(r: ExpertResponse): string {
-  const body = r.truncated ? `${r.content}\n[${CUT_OFF_NOTE}]` : r.content;
+// Citations are labelled with the turn's speaker, except in the reader's own turns.
+export function turnForPrompt(r: ExpertResponse, readerId?: string): string {
+  const content = r.expertId === readerId ? r.content : labelCitations(r.content, r.displayName);
+  const body = r.truncated ? `${content}\n[${CUT_OFF_NOTE}]` : content;
   return `${r.displayName}:\n${body}\n\n`;
 }
 
@@ -48,7 +59,16 @@ export interface RoundtableCallbacks {
 // situation with plausible specifics ("my 47 schools", "60% of your teachers") that the
 // synthesis then reports as findings, and argue from invented stories about their own
 // workplace ("five sections of 28-32 kids") that the synthesis treats as grounding (#30).
-export const FACTS_RULE = `FACTS ABOUT THE PERSON'S SITUATION. Specific facts about the situation of the person who posed the brief — counts, percentages, budgets, staff, results, history — may come only from the brief, the person's own answers in the interview (the User: lines; the Facilitator's lines are questions, not facts), or cited source material above. Never invent them, even where your role would plausibly know them. Where a specific would change your advice, frame it as a hypothetical ("if most of your team is new to this…") or as a question for them to check. Your own background is a lens, not evidence. Argue from the expertise and judgement your role gives you, never from made-up specifics of your own workplace (headcounts, caseloads, budgets, how many bosses you've had, who trained you) or from stories about it offered as proof. A short illustration is fine only when it is plainly hypothetical ("picture a clinic that books patients every ten minutes…"). If your role sits inside the person's own organisation, facts about it still come only from the brief, the interview or sources, as above. Follow this quietly: stay in character and don't mention this rule. General knowledge from your field is fine when you present it as general, not as a fact about them.`;
+// A saved panel's persona may carry facts from an interview for a different brief (#48).
+export const FACTS_RULE = `FACTS ABOUT THE PERSON'S SITUATION. Specific facts about the situation of the person who posed the brief — counts, percentages, budgets, staff, results, history — may come only from the brief, the person's own answers in the interview (the User: lines; the Facilitator's lines are questions, not facts), or cited source material above. Never invent them, even where your role would plausibly know them. A fact about their situation written into your own role description counts only when the brief or the interview states it too; otherwise treat it as unknown. Where a specific would change your advice, frame it as a hypothetical ("if most of your team is new to this…") or as a question for them to check. Your own background is a lens, not evidence. Argue from the expertise and judgement your role gives you, never from made-up specifics of your own workplace (headcounts, caseloads, budgets, how many bosses you've had, who trained you) or from stories about it offered as proof. A short illustration is fine only when it is plainly hypothetical ("picture a clinic that books patients every ten minutes…"). If your role sits inside the person's own organisation, facts about it still come only from the brief, the interview or sources, as above. Follow this quietly: stay in character and don't mention this rule. General knowledge from your field is fine when you present it as general, not as a fact about them.`;
+
+// Appended to every persona at run time, saved panels included: the full FACTS_RULE sits at
+// the end of a long user turn, and a persona's "stay fully in character" outweighed it (#59).
+export const EVIDENCE_RULE = `Never offer invented statistics or first-hand observations ("what I've seen in the schools I've worked with") as evidence. Cite a source, give a figure as your general estimate, or ask.`;
+
+function expertSystemPrompt(expert: Expert): string {
+  return expert.systemPrompt ? `${expert.systemPrompt}\n\n${EVIDENCE_RULE}` : EVIDENCE_RULE;
+}
 
 export function buildPrompt(
   brief: string,
@@ -56,9 +76,10 @@ export function buildPrompt(
   currentRound: ExpertResponse[],
   roundIndex: number,
   sources: string,
-  displayName: string,
+  speaker: Pick<Expert, "id" | "displayName">,
   interview = ""
 ): string {
+  const { displayName } = speaker;
   let prompt = `BRIEF:\n${brief}\n\n`;
 
   if (interview) {
@@ -66,17 +87,17 @@ export function buildPrompt(
   }
 
   if (sources) {
-    prompt += `SOURCE MATERIAL available to you (this may include documents you requested). Ground your claims in it and cite the relevant source as [Source N]. Where the material doesn't cover a point you need — including evidence you asked for but wasn't provided — reason from your own expertise and say so plainly. Do not invent facts or citations:\n\n${sources}\n\n`;
+    prompt += `SOURCE MATERIAL available to you (this may include documents you requested). Ground your claims in it and cite the relevant source as [Source N]. Cite only this list: a [NAME's Source N] in another expert's turn is from that expert's list, not yours, so credit that point to the expert by name instead, without a [Source N]. Where the material doesn't cover a point you need — including evidence you asked for but wasn't provided — reason from your own expertise and say so plainly. Do not invent facts or citations:\n\n${sources}\n\n`;
   }
 
   completedRounds.forEach((round, i) => {
     prompt += `=== ROUND ${i + 1}: ${ROUND_TITLES[i] ?? `Round ${i + 1}`} ===\n\n`;
-    for (const r of round) prompt += turnForPrompt(r);
+    for (const r of round) prompt += turnForPrompt(r, speaker.id);
   });
 
   if (currentRound.length > 0) {
     prompt += `=== ROUND ${roundIndex + 1} SO FAR ===\n\n`;
-    for (const r of currentRound) prompt += turnForPrompt(r);
+    for (const r of currentRound) prompt += turnForPrompt(r, speaker.id);
   }
 
   prompt += `${FACTS_RULE}\n\n`;
@@ -103,7 +124,7 @@ async function callExpert(
   const stream = client.messages.stream({
     model: expert.model,
     max_tokens: EXPERT_MAX_TOKENS,
-    system: expert.systemPrompt,
+    system: expertSystemPrompt(expert),
     messages: [{ role: "user", content: userMessage }],
   });
 
@@ -158,7 +179,7 @@ export async function runRoundtable(
         currentRound,
         roundIndex,
         sources,
-        expert.displayName,
+        expert,
         interview
       );
       const response = await callExpert(client, expert, prompt, roundIndex + 1, cb);
