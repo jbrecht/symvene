@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { renderChart } from "../lib/vegaRender";
 
-// Renders a Vega-Lite chart from a JSON spec string. vega-embed is lazy-imported so its
-// (substantial) weight only loads when a debate actually produces a data chart. Parse or
-// embed failures degrade to an inline error; `onError` reports the message so the caller can
+// Renders a Vega-Lite chart from a JSON spec string, through `renderChart` (which lazy-imports
+// vega-embed and loads nothing the spec names). Parse or embed failures, and a spec that asks
+// for an external resource, degrade to an inline error; `onError` reports the message so the caller can
 // try a repair.
 export function VegaChart({
   spec,
@@ -23,15 +24,14 @@ export function VegaChart({
     let result: { finalize: () => void } | null = null;
     (async () => {
       try {
-        const parsed = JSON.parse(spec);
-        const embed = (await import("vega-embed")).default;
-        if (cancelled || !ref.current) return;
-        result = await embed(ref.current, parsed, {
-          actions: false,
-          renderer: "svg",
-          theme: "dark",
-        });
-        if (!cancelled) setError(false);
+        if (!ref.current) return;
+        const rendered = await renderChart(ref.current, spec, "svg");
+        if (cancelled) {
+          rendered.finalize();
+          return;
+        }
+        result = rendered;
+        setError(false);
       } catch (err) {
         if (!cancelled) {
           setError(true);

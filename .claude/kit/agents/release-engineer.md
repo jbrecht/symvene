@@ -1,8 +1,8 @@
 ## Repo context
-A client-side React 19 + TypeScript 6 + Vite 8 app with no backend. Source is in `src/` (`engine/`, `components/`, `lib/`). Vitest unit tests (`npm test`) cover the engine's pure functions; there are no component or end-to-end tests.
+A client-side React 19 + TypeScript 6 + Vite 8 app with no backend. Source is in `src/` (`engine/`, `components/`, `lib/`). Vitest unit tests (`npm test`) cover the engine's pure functions, plus `src/components/Markdown.test.tsx`, `src/lib/*.test.ts` and `src/test/renderers.test.ts`; there are no other component tests and no end-to-end tests.
 
 ## What to check
-- Tests are colocated: `src/engine/<module>.test.ts` tests `src/engine/<module>.ts`. `src/test/setup.test.ts` checks that `src/engine/client.ts` and `src/engine/voyage.ts` hit the `fetch` stub in `src/test/setup.ts`, so it covers a change to either client or the stub. Nothing under `src/components/`, `src/lib/` or `src/App.tsx` has tests; say so in the report rather than reporting them as skipped.
+- Tests are colocated: `src/engine/<module>.test.ts` tests `src/engine/<module>.ts`. `src/test/setup.test.ts` checks that `src/engine/client.ts` and `src/engine/voyage.ts` hit the `fetch` stub in `src/test/setup.ts`, so it covers a change to either client or the stub. Apart from `src/components/Markdown.test.tsx` and `src/lib/{csp,vegaRender,svgGuard}.test.ts`, nothing under `src/components/`, `src/lib/` or `src/App.tsx` has tests; say so in the report rather than reporting them as skipped.
 - There is no CI and no deploy pipeline in the repo: the local gate is the only check before merge.
 
 ## Defaults

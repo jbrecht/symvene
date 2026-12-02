@@ -20,14 +20,22 @@ the reference implementation), into a reusable product for any research/decision
 npm run dev      # Vite dev server
 npm run build    # tsc -b (typecheck) then vite build — run this to verify a change compiles
 npm run lint     # eslint .
-npm test         # vitest run: unit tests for the engine's pure functions
+npm test         # vitest run: unit tests, nearly all for the engine's pure functions
 npm run preview  # serve the production build
 ```
 
 The verification gate is `npm run build` (it typechecks via `tsc -b`, tests included,
 before bundling), `npm run lint` and `npm test`. Tests are Vitest, colocated as
-`src/engine/*.test.ts`, and cover only pure, browser-free functions; there are no
-component or end-to-end tests. `src/test/setup.ts` stubs `fetch` to reject (before any test
+`src/engine/*.test.ts`, and cover only pure, browser-free functions. Five sit outside the
+engine: `src/components/Markdown.test.tsx` renders `Markdown` to a string with
+`react-dom/server` to check that no image is ever emitted, `src/lib/csp.test.ts` pins the
+Content-Security-Policy and its Vite plugin, `src/lib/vegaRender.test.ts` pins what
+`renderChart` hands a mocked `vega-embed`, `src/lib/svgGuard.test.ts` covers the string
+helpers there, and `src/test/renderers.test.ts` reads the source
+to check that `vega-embed`, `mermaid` and `react-markdown` are each imported in one file only
+and that nothing writes an HTML string into the page. There are no other component tests and
+no end-to-end tests: what the browser does with a chart, a diagram or the policy is checked by
+hand. `src/test/setup.ts` stubs `fetch` to reject (before any test
 file loads, and again before each test), so a test can never reach the Anthropic or Voyage
 APIs; `src/test/setup.test.ts` checks that both clients hit the stub.
 
@@ -133,6 +141,18 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   on the first failure only; a repaired spec that fails again shows the inline error, no
   further retries).
 
+- **`renderGuard.ts`** — the pure half of "rendering model output loads nothing and runs
+  nothing". Specs and turn text are steerable by uploaded documents, so every renderer of
+  model output must go through these: `prepareChartSpec()` (object specs only, `usermeta`
+  deleted, no CSS `url()` anywhere), `chartEmbedOptions()` (everything a chart is embedded
+  with: `offlineLoader()`, a Vega loader whose `load` and `sanitize` reject and record what
+  was asked for; `stripChartBindings()` as the vega-embed `patch`, so no signal `bind` and
+  bindings and the global cursor forced off in config; `plainTooltipHtml()`, vega-tooltip's
+  layout without its `image` key), `mermaidSpecProblem()` (refuses Mermaid syntax that can
+  name a URL, set CSS, emit HTML or override config; a first filter, not the guarantee),
+  `mermaidConfig()` (what Mermaid is initialised with) and
+  `svgElementProblem()`/`cssLoadsExternal()`/`isInternalRef()` (used on rendered SVG).
+
 ### UI (`src/`)
 
 - **`App.tsx`** — top-level screen flow as a `Stage` union: no key → `KeyEntry`; key present
@@ -162,17 +182,37 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   caller. Used by both `SourcePanel` (shared) and `FacilitatorView` (per-expert).
 - **`components/Markdown.tsx`** — renders model output (expert turns + synthesis) as Markdown
   via `react-markdown`/`remark-gfm`, styled with the Tailwind typography plugin. The model
-  emits Markdown, so display goes through this rather than raw `whitespace-pre-wrap`. With the
+  emits Markdown, so display goes through this rather than raw `whitespace-pre-wrap`. An image
+  renders as a muted `[Image: <alt>]` note, never an `<img>` (the browser would request the
+  URL). With the
   optional `onCitation` prop it linkifies `[Source N]` mentions into clickable citations;
   `RoundtableView`'s `TurnCard` uses this to reveal the cited chunk under the turn.
 - **`components/Visuals.tsx` + `MermaidDiagram.tsx` + `VegaChart.tsx`** — render the on-demand
-  visuals. `mermaid` and `vega-embed` are **lazy-imported inside** the leaf components (heavy;
-  kept out of the initial bundle, like pdfjs). A bad spec reports its error via `onError`;
+  visuals. `mermaid` (in `MermaidDiagram`) and `vega-embed` (in `lib/vegaRender.ts`) are
+  **lazy-imported** (heavy; kept out of the initial bundle, like pdfjs). Neither may load
+  anything a spec names (see `renderGuard.ts`). Charts render only through
+  `lib/vegaRender.ts`. A diagram is refused
+  before render if `mermaidSpecProblem()` objects, rendered with CSS, HTML-label and DOMPurify
+  config locked, checked with `lib/svgGuard.ts`, and shown as an `<img>` with a `data:` SVG
+  source, where the browser loads no external resource (so its labels aren't selectable
+  text). Mermaid builds the diagram in the live page, so a URL the pre-render filter misses is
+  requested during render; only the Content-Security-Policy stops that. A spec that asks for
+  anything external fails like any bad spec, so the repair rewrites it. A bad spec reports
+  its error via `onError`;
   `RoundtableView` repairs it once in place (so the export uses the repaired spec), and if that
   fails too it degrades to an inline error per item.
   `RoundtableView`'s done state has a **Visualize** button that runs `generateVisualizations`.
 - **`components/SourcePanel.tsx`** — collapsible "source material" section on the compose
   screen: Voyage key gate, a shared-scope `DocUploader`, and the **shared** doc list.
+- **`lib/vegaRender.ts`** — `renderChart()`, the only call to `vega-embed`: used by `VegaChart`
+  (SVG, on screen) and `lib/vegaImage.ts` (canvas, PNG for export) with the same
+  `chartEmbedOptions()`. Throws when the spec asked the loader for anything on its first
+  render, or when the rendered SVG points outside itself.
+- **`lib/svgGuard.ts`** — `svgExternalRef()` walks rendered SVG markup (in an inert `DOMParser`
+  document) with `svgElementProblem()`; `svgViewBoxSize()` and `svgDataUri()` size a diagram
+  and encode it as an image source.
+- **`lib/csp.ts`** — `contentSecurityPolicy("build" | "dev")`, the policy string, and
+  `API_HOSTS`, the only hosts in it.
 - **`lib/storage.ts`** — `localStorage` keys (try/catch for private mode): the Anthropic key
   (`symvene.anthropic_key`) and the optional Voyage key (`symvene.voyage_key`).
 - **`lib/ragStore.ts`** — IndexedDB persistence (`symvene-rag` DB, `docs` + `chunks` stores)
@@ -200,6 +240,14 @@ the corpus + Voyage key; the engine never touches storage.
   and consume the `"text"` event for incremental UI.
 - **RAG deps:** `pdfjs-dist` (PDF text, lazy-loaded) and `idb` (IndexedDB wrapper). Voyage
   embeddings are called over raw `fetch` (no SDK).
+- **Content-Security-Policy:** a plugin in `vite.config.ts` prepends a `<meta>` policy
+  (`lib/csp.ts`) to `index.html`. Both modes allow images and fonts only from the app itself
+  or `data:`, and connections only to itself, `api.anthropic.com` and `api.voyageai.com`. The
+  build also denies everything else by default and runs no inline script (`'unsafe-eval'`
+  stays, for Vega's expression compiler). The dev server gets the loading directives only,
+  because Vite needs an inline script and injected styles there. A new host the app must reach
+  goes in `API_HOSTS`; check script or style changes against the full policy with
+  `npm run preview`, not `npm run dev`.
 - **Markdown rendering:** `react-markdown` + `remark-gfm`, with `@tailwindcss/typography`
   (registered via `@plugin` in `index.css`) supplying the `prose` styles.
 
