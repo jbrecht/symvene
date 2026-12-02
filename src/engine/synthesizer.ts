@@ -10,7 +10,7 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
-function buildSynthesisPrompt(experts: Expert[]): string {
+export function buildSynthesisPrompt(experts: Expert[]): string {
   const roster = joinList(experts.map((e) => e.displayName));
   return `You are a neutral facilitator summarising a roundtable discussion between these experts: ${roster}. Your job is to produce a clear, actionable summary for the person who posed the original brief.
 
@@ -24,11 +24,14 @@ Refer to the experts by the names they used in the transcript. Do not invent exp
 
 The experts may cite source material as [Source N]. Those numbers are private to each expert's own source list, so a bare [Source N] is ambiguous in your summary — never repeat one. When a grounded claim matters, attribute it instead ("the cost data DR. CHEN cited", "the survey THE SKEPTIC pointed to").
 
+Keep what is known apart from what an expert asserted. Facts about the reader's own situation come only from the BRIEF at the top of the transcript, the reader's own answers in the INTERVIEW if there is one (the User: lines; the Facilitator's lines are questions, not facts), or source material an expert cited. A specific fact or figure an expert states without citing a source — about the reader's organisation, or about an organisation the expert claims to have run — is that expert's claim, not a finding. Never present it as established or as a fact about the reader: attribute it as that expert's estimate or assumption and, where it matters, name it as something the reader should check, or leave it out. Don't describe an expert by an invented background either ("who runs 47 schools"); the experts are AI personas.
+
 Keep the summary to around 400 words. Write in plain language. The reader wants to know what to do next.`;
 }
 
 function buildTranscript(session: RoundtableSession): string {
   let transcript = `BRIEF: ${session.brief}\n\n`;
+  if (session.interview) transcript += `INTERVIEW:\n${session.interview}\n\n`;
   session.rounds.forEach((round, i) => {
     transcript += `=== ROUND ${i + 1}: ${ROUND_TITLES[i] ?? `Round ${i + 1}`} ===\n\n`;
     for (const r of round) transcript += turnForPrompt(r);

@@ -17,6 +17,7 @@ export interface Visualization {
 
 interface VizInput {
   brief: string;
+  interview: string; // "" when there was none; required so a caller can't drop it silently
   experts: Expert[];
   rounds: ExpertResponse[][];
   synthesis: string;
@@ -65,7 +66,7 @@ const SYSTEM = `You turn a finished expert-panel debate into a small set of visu
 
 Two kinds:
 - mermaid — structural/argument diagrams. Strong defaults: a view of where the experts agree vs. disagree, and a recommendation 2x2 using Mermaid's quadrantChart. Flowcharts of how factors connect are also fine. Use valid Mermaid syntax and concise labels.
-- vega_lite — a data chart, ONLY when the debate contains real, comparable numbers. Use exactly the numbers stated in the transcript; never invent, estimate, or extrapolate data. Put the data inline (data.values) and name the source in the caption. If there are no real numbers, produce no data chart.
+- vega_lite — a data chart, ONLY when the debate contains real, comparable numbers. Use exactly the numbers stated in the transcript; never invent, estimate, or extrapolate data. Put the data inline (data.values) and name the source in the caption. If there are no real numbers, produce no data chart. A number an expert states without citing a source is that expert's claim, not real data: never chart it. Only numbers from the brief, the user's own answers in the interview (the User: lines), or source material an expert cited count as real.
 
 Keep it to the few visuals that earn their place (usually 1-3). Prefer clarity over cleverness. Make every spec complete and valid.`;
 
@@ -76,6 +77,7 @@ export async function generateVisualizations(
   const transcript =
     buildTranscript({
       brief: input.brief,
+      interview: input.interview,
       experts: input.experts,
       rounds: input.rounds,
       synthesis: input.synthesis,

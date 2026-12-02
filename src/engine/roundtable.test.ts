@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
-import { CUT_OFF_NOTE, EXPERT_MAX_TOKENS, markTurnEnd, runRoundtable } from "./roundtable";
+import {
+  buildPrompt,
+  CUT_OFF_NOTE,
+  EXPERT_MAX_TOKENS,
+  FACTS_RULE,
+  markTurnEnd,
+  runRoundtable,
+} from "./roundtable";
 import { buildTranscript } from "./synthesizer";
 import type { Expert, ExpertResponse } from "./types";
 
@@ -48,7 +55,7 @@ describe("runRoundtable", () => {
       "brief",
       experts,
       { onTurnEnd: (r) => ended.push(r) },
-      { roundCount: 1 }
+      { roundCount: 1, interview: "" }
     );
 
     const [alice, bob] = session.rounds[0];
@@ -67,7 +74,7 @@ describe("runRoundtable", () => {
     "doesn't mark a turn that stopped with %s as cut off at the length limit",
     async (stop_reason) => {
       const { client } = fakeClient([{ text: "Done.", stop_reason }]);
-      const session = await runRoundtable(client, "brief", [experts[0]], {}, { roundCount: 1 });
+      const session = await runRoundtable(client, "brief", [experts[0]], {}, { roundCount: 1, interview: "" });
       expect(session.rounds[0][0]).toEqual({
         expertId: "a",
         displayName: "ALICE",
@@ -84,7 +91,7 @@ describe("runRoundtable", () => {
       { text: "Do X.", stop_reason: "end_turn" },
       { text: "Do Y.", stop_reason: "end_turn" },
     ]);
-    const session = await runRoundtable(client, "brief", experts, {}, { roundCount: 2 });
+    const session = await runRoundtable(client, "brief", experts, {}, { roundCount: 2, interview: "" });
 
     const marked = `ALICE:\nIt's Table 1 on\n[${CUT_OFF_NOTE}]\n\n`;
     // The same round (BOB's first turn) and a later round (ALICE's second).
@@ -129,5 +136,84 @@ describe("markTurnEnd", () => {
   it("leaves rounds as they are for a complete turn", () => {
     const rounds = [[turn("a", 1)]];
     expect(markTurnEnd(rounds, turn("a", 1))).toBe(rounds);
+  });
+});
+
+const prompt = (interview?: string) =>
+  buildPrompt("Why do our students lag on PISA?", [], [], 0, "", "DR. CHEN", interview);
+
+describe("buildPrompt", () => {
+  it("gives the expert the interview when there is one", () => {
+    const p = prompt("Facilitator: How many schools?\n\nUser: Twelve.");
+    expect(p).toContain("INTERVIEW");
+    expect(p).toContain("User: Twelve.");
+  });
+
+  it("has no interview section without an interview", () => {
+    expect(prompt()).not.toContain("INTERVIEW");
+    expect(prompt("")).not.toContain("INTERVIEW");
+  });
+
+  it("orders brief, interview, sources, transcript, facts rule, then the turn instruction", () => {
+    const p = buildPrompt(
+      "brief",
+      [[{ expertId: "a", displayName: "DR. A", round: 1, content: "Round one view." }]],
+      [{ expertId: "a", displayName: "DR. A", round: 2, content: "Round two view." }],
+      1,
+      "[Source 1] Passage.",
+      "DR. CHEN",
+      "User: Twelve."
+    );
+    const order = [
+      "BRIEF:",
+      "INTERVIEW",
+      "SOURCE MATERIAL",
+      "=== ROUND 1",
+      "=== ROUND 2 SO FAR",
+      "FACTS ABOUT THE PERSON'S SITUATION",
+      "Respond now as DR. CHEN",
+    ].map((s) => p.indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+  });
+
+  it("forbids inventing facts about the person's situation in every round, grounded or not", () => {
+    for (const round of [0, 1, 2]) {
+      for (const sources of ["", "[Source 1] Passage."]) {
+        const p = buildPrompt("brief", [], [], round, sources, "DR. CHEN", "User: Twelve.");
+        expect(p).toContain(FACTS_RULE);
+      }
+    }
+    expect(FACTS_RULE).toMatch(/Never invent them/);
+    expect(FACTS_RULE).toMatch(/hypothetical/);
+    expect(FACTS_RULE).toMatch(/User: lines/);
+  });
+});
+
+describe("runRoundtable and the interview", () => {
+  it("gives every turn the interview and the facts rule, and returns the interview", async () => {
+    const quiet = { text: "", stop_reason: "end_turn" };
+    const { client, stream } = fakeClient([quiet, quiet, quiet, quiet]);
+    const grounded = [
+      { ...expert("a", "ALICE"), systemPrompt: "You are a." },
+      { ...expert("b", "BOB"), systemPrompt: "You are b." },
+    ];
+    const session = await runRoundtable(client, "brief", grounded, {}, {
+      roundCount: 2,
+      interview: "  User: Twelve.\n",
+      sourcesFor: (id) => (id === "a" ? "[Source 1] Passage." : ""),
+    });
+
+    expect(stream).toHaveBeenCalledTimes(4);
+    for (let i = 0; i < 4; i++) {
+      const call = params(stream, i);
+      const content = call.messages[0].content as string;
+      expect(content).toContain("User: Twelve.");
+      expect(content).toContain(FACTS_RULE);
+      // Only expert a is grounded: its turns carry its sources, b's don't.
+      expect(content.includes("[Source 1] Passage.")).toBe(call.system === "You are a.");
+      expect(content.includes("SOURCE MATERIAL")).toBe(call.system === "You are a.");
+    }
+    expect(session.interview).toBe("User: Twelve.");
   });
 });

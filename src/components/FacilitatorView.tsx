@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type Anthropic from "@anthropic-ai/sdk";
 import { makeClient } from "../engine/client";
-import { facilitatorTurn } from "../engine/facilitator";
+import { facilitatorTurn, formatInterview, type InterviewTurn } from "../engine/facilitator";
 import { retrieve } from "../engine/rag";
 import { formatSources } from "../engine/retrieval";
 import type { Expert } from "../engine/types";
@@ -10,8 +10,6 @@ import type { DocChunk, RagDoc } from "../engine/retrieval";
 
 // How many brief-relevant passages the Facilitator gets to read before designing the panel.
 const FACILITATOR_TOP_K = 8;
-
-type LogEntry = { speaker: "facilitator" | "you"; text: string };
 
 type Status =
   | "thinking" // waiting on a facilitator turn
@@ -39,14 +37,14 @@ export function FacilitatorView({
   voyageKey: string | null;
   expertDocs: RagDoc[];
   sharedChunks: DocChunk[]; // shared-scope corpus the Facilitator may read for panel design
-  onPanelReady: (experts: Expert[]) => void;
+  onPanelReady: (experts: Expert[], interview: string) => void;
   onBack: () => void;
   onExpertDocIngested: (doc: RagDoc, chunks: DocChunk[]) => Promise<void>;
   onRemoveDoc: (docId: string) => void;
   onResetExpertDocs: () => void;
   onSavePanel: (name: string, experts: Expert[]) => void;
 }) {
-  const [log, setLog] = useState<LogEntry[]>([]);
+  const [log, setLog] = useState<InterviewTurn[]>([]);
   const [streaming, setStreaming] = useState("");
   const [status, setStatus] = useState<Status>("thinking");
   const [experts, setExperts] = useState<Expert[]>([]);
@@ -123,7 +121,7 @@ export function FacilitatorView({
     started.current = true;
     client.current = makeClient(apiKey);
     messages.current = [{ role: "user", content: brief }];
-    setLog([{ speaker: "you", text: brief }]);
+    setLog([{ speaker: "you", text: brief, kind: "brief" }]);
     void buildCorpusContext().then(runTurn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -143,7 +141,7 @@ export function FacilitatorView({
       content:
         "Propose a different panel — different experts, different angles of disagreement.",
     });
-    setLog((l) => [...l, { speaker: "you", text: "(asked for a different panel)" }]);
+    setLog((l) => [...l, { speaker: "you", text: "(asked for a different panel)", kind: "action" }]);
     setExperts([]);
     void runTurn();
   }
@@ -218,7 +216,7 @@ export function FacilitatorView({
           expertDocs={expertDocs}
           onExpertDocIngested={onExpertDocIngested}
           onRemoveDoc={onRemoveDoc}
-          onStart={() => onPanelReady(experts)}
+          onStart={() => onPanelReady(experts, formatInterview(log))}
           onRegenerate={regenerate}
           onSavePanel={(name) => onSavePanel(name, experts)}
         />

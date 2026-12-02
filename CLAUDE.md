@@ -56,10 +56,15 @@ DOM APIs into `src/engine/`.
   `EXPERT_MAX_TOKENS` (`stop_reason: "max_tokens"`) is marked `truncated` (`markTurnEnd`
   carries the flag into the UI's streamed rounds), and `CUT_OFF_NOTE` follows it in the turn
   card, in the export, and in the transcript that later turns, the synthesis and the
-  visualize pass read (`turnForPrompt`).
+  visualize pass read (`turnForPrompt`). `opts.interview` (the Facilitator interview, from
+  `formatInterview()`; `""` when there was none) goes into every turn too, and every turn
+  carries `FACTS_RULE`: facts about the user's own situation come only from the brief, the
+  user's interview answers or a cited source, and gaps become hypotheticals or questions,
+  never invented specifics.
 - **`synthesizer.ts`** — `runSynthesis()` takes a completed session, builds a
   roster-aware prompt (it names the actual experts so it won't invent ones), and streams a
-  ~400-word actionable summary.
+  ~400-word actionable summary. The transcript carries the brief and the interview, and the
+  prompt treats an expert's unsourced specifics as that expert's claim, never as a finding.
 - **`facilitator.ts`** — the Facilitator: a Sonnet agent that interviews the user, then
   calls a forced `propose_panel` tool to generate the `Expert[]` panel. `facilitatorTurn()`
   runs one streamed turn against the message history and returns **either** a clarifying
@@ -71,7 +76,10 @@ DOM APIs into `src/engine/`.
   each expert wants — *not* fabricated citations), surfaced on the review cards. An optional
   `corpusContext` (shared-doc names + brief-relevant passages, built by `FacilitatorView`) is
   injected into the system prompt so the panel design reflects the user's actual source
-  material and `informationNeeds` don't re-request what's already provided.
+  material and `informationNeeds` don't re-request what's already provided. Personas get
+  experience, not invented specifics, and are told never to invent facts about the user.
+  `formatInterview(log)` renders the interview after the brief (skipping the brief and
+  button-press lines) for the experts, the synthesis and the visuals pass.
 
 #### RAG (client-side, optional — Phase 2)
 
@@ -116,7 +124,8 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
 - **`visualize.ts`** — on-demand visualization pass: `generateVisualizations()` makes a Sonnet
   call with a **forced** `propose_visualizations` tool (same pattern as `facilitator.ts`) and
   returns `Visualization[]` (`type: "mermaid" | "vega_lite"`, `title`, `caption`, `spec` string).
-  The model curates (empty array = nothing worth showing); slop guards forbid fabricated data.
+  The model curates (empty array = nothing worth showing); slop guards forbid fabricated data,
+  including an expert's unsourced numbers. Its transcript carries the interview.
   `repairVisualization()` is the one-shot repair for a spec that fails to render: a forced
   `repair_visualization` call with the spec + renderer error, returning a corrected spec or
   null; `tryRepair()` wraps it for the UI so an API error ends in `failed` instead of leaving
@@ -135,7 +144,8 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
 - **`components/FacilitatorView.tsx`** — drives the intake conversation (holds the
   `Anthropic.MessageParam[]` history in a ref, streams facilitator questions, collects user
   answers). On a panel it calls `onResetExpertDocs` (drop prior per-expert docs) and renders
-  `<PanelReview>` for the editable cards.
+  `<PanelReview>` for the editable cards; starting the debate hands `onPanelReady` the panel
+  and the interview (`formatInterview(log)`).
 - **`components/PanelReview.tsx`** — the editable panel screen (presentational/controlled):
   per-expert displayName/persona edit, `informationNeeds`, a per-expert `DocUploader` + doc
   list, add/remove, `canStart` validation, and **Save panel**. Reused by both the Facilitator
@@ -178,7 +188,7 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
 docs via `SourcePanel`) → `FacilitatorView` interviews the user, proposes a panel with
 per-expert `informationNeeds`, and lets the user attach **per-expert** docs → `RoundtableView`
 retrieves grounding *per expert* (own ∪ shared chunks, with a lens-shaped query) and calls
-`runRoundtable(client, brief, experts, callbacks, { sourcesFor })` → streamed
+`runRoundtable(client, brief, experts, callbacks, { sourcesFor, interview })` → streamed
 `ExpertResponse[][]` → `runSynthesis(client, session)` → streamed synthesis string. `App` owns
 the corpus + Voyage key; the engine never touches storage.
 

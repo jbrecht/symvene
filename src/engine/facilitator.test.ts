@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { normalizeExperts } from "./facilitator";
+import type Anthropic from "@anthropic-ai/sdk";
+import { describe, expect, it, vi } from "vitest";
+import { facilitatorTurn, formatInterview, normalizeExperts } from "./facilitator";
 import { MODELS } from "./types";
 
 describe("normalizeExperts", () => {
@@ -116,5 +117,52 @@ describe("normalizeExperts", () => {
       ["expert-2", "Expert 2"],
       ["b", "B"],
     ]);
+  });
+});
+
+describe("formatInterview", () => {
+  it("labels each turn and keeps them in order", () => {
+    expect(
+      formatInterview([
+        { speaker: "facilitator", text: "How many schools do you run?" },
+        { speaker: "you", text: "  Twelve, all middle schools.\n" },
+      ])
+    ).toBe("Facilitator: How many schools do you run?\n\nUser: Twelve, all middle schools.");
+  });
+
+  it("leaves out the brief and button presses, keeping answers given after a regenerate", () => {
+    expect(
+      formatInterview([
+        { speaker: "you", text: "Why do our students lag on PISA?", kind: "brief" },
+        { speaker: "facilitator", text: "Q1?" },
+        { speaker: "you", text: "A1." },
+        { speaker: "you", text: "(asked for a different panel)", kind: "action" },
+        { speaker: "facilitator", text: "Q2?" },
+        { speaker: "you", text: "A2." },
+      ])
+    ).toBe("Facilitator: Q1?\n\nUser: A1.\n\nFacilitator: Q2?\n\nUser: A2.");
+  });
+
+  it("is empty when the Facilitator went straight to the panel", () => {
+    expect(formatInterview([{ speaker: "you", text: "The brief", kind: "brief" }])).toBe("");
+    expect(formatInterview([{ speaker: "you", text: "   " }])).toBe("");
+    expect(formatInterview([])).toBe("");
+  });
+});
+
+describe("facilitatorTurn", () => {
+  it("tells the Facilitator not to write invented facts about the user into personas", async () => {
+    const stream = vi.fn(() => ({
+      on: () => undefined,
+      finalMessage: async () => ({ content: [{ type: "text", text: "A question?" }] }),
+    }));
+    const client = { messages: { stream } } as unknown as Anthropic;
+    const result = await facilitatorTurn(client, [{ role: "user", content: "brief" }]);
+
+    expect(result).toMatchObject({ type: "question", text: "A question?" });
+    const params = (stream.mock.calls[0] as unknown[])[0] as Anthropic.MessageCreateParams;
+    expect(params.system).toMatch(/only facts about it that the user actually gave you/);
+    expect(params.system).toMatch(/never fill in its size, budget, staff or results yourself/);
+    expect(params.system).toMatch(/never to invent facts about the user's situation/);
   });
 });

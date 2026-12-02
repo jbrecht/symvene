@@ -44,15 +44,25 @@ export interface RoundtableCallbacks {
   onTurnEnd?(response: ExpertResponse): void;
 }
 
-function buildPrompt(
+// Personas are first-person practitioners, so left alone they fill gaps about the user's
+// situation with plausible specifics ("my 47 schools", "60% of your teachers") that the
+// synthesis then reports as findings (#30).
+export const FACTS_RULE = `FACTS ABOUT THE PERSON'S SITUATION. Specific facts about the situation of the person who posed the brief — counts, percentages, budgets, staff, results, history — may come only from the brief, the person's own answers in the interview (the User: lines; the Facilitator's lines are questions, not facts), or cited source material above. Never invent them, even where your role would plausibly know them. Where a specific would change your advice, frame it as a hypothetical ("if most of your team is new to this…") or as a question for them to check. Your own background is a lens, not evidence: don't cite made-up numbers from organisations you've supposedly worked in. General knowledge from your field is fine when you present it as general, not as a fact about them.`;
+
+export function buildPrompt(
   brief: string,
   completedRounds: ExpertResponse[][],
   currentRound: ExpertResponse[],
   roundIndex: number,
   sources: string,
-  displayName: string
+  displayName: string,
+  interview = ""
 ): string {
   let prompt = `BRIEF:\n${brief}\n\n`;
+
+  if (interview) {
+    prompt += `INTERVIEW (the Facilitator's questions after the brief, and the person's answers on the User: lines):\n${interview}\n\n`;
+  }
 
   if (sources) {
     prompt += `SOURCE MATERIAL available to you (this may include documents you requested). Ground your claims in it and cite the relevant source as [Source N]. Where the material doesn't cover a point you need — including evidence you asked for but wasn't provided — reason from your own expertise and say so plainly. Do not invent facts or citations:\n\n${sources}\n\n`;
@@ -67,6 +77,8 @@ function buildPrompt(
     prompt += `=== ROUND ${roundIndex + 1} SO FAR ===\n\n`;
     for (const r of currentRound) prompt += turnForPrompt(r);
   }
+
+  prompt += `${FACTS_RULE}\n\n`;
 
   prompt += ROUND_INSTRUCTIONS[roundIndex] ?? ROUND_INSTRUCTIONS[ROUND_INSTRUCTIONS.length - 1];
 
@@ -117,16 +129,20 @@ export interface RoundtableOptions {
   // Per-expert RAG source material, injected into that expert's turns. Returns "" for an
   // expert with no grounding. Each expert sees only its own scoped sources.
   sourcesFor?: (expertId: string) => string;
+  // The Facilitator interview (formatInterview), so experts can use the facts the person
+  // gave there; "" when there was none. Required so a caller can't drop it silently.
+  interview: string;
 }
 
 export async function runRoundtable(
   client: Anthropic,
   brief: string,
   experts: Expert[],
-  cb: RoundtableCallbacks = {},
-  opts: RoundtableOptions = {}
+  cb: RoundtableCallbacks,
+  opts: RoundtableOptions
 ): Promise<RoundtableSession> {
   const roundCount = opts.roundCount ?? ROUND_INSTRUCTIONS.length;
+  const interview = opts.interview.trim();
   const rounds: ExpertResponse[][] = [];
 
   for (let roundIndex = 0; roundIndex < roundCount; roundIndex++) {
@@ -141,7 +157,8 @@ export async function runRoundtable(
         currentRound,
         roundIndex,
         sources,
-        expert.displayName
+        expert.displayName,
+        interview
       );
       const response = await callExpert(client, expert, prompt, roundIndex + 1, cb);
       currentRound.push(response);
@@ -150,5 +167,5 @@ export async function runRoundtable(
     rounds.push(currentRound);
   }
 
-  return { brief, experts, rounds, synthesis: "" };
+  return { brief, interview, experts, rounds, synthesis: "" };
 }
