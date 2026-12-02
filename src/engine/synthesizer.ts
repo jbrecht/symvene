@@ -26,6 +26,8 @@ The experts may cite source material as [Source N]. Those numbers are private to
 
 Keep what is known apart from what an expert asserted. Facts about the reader's own situation come only from the BRIEF at the top of the transcript, the reader's own answers in the INTERVIEW if there is one (the User: lines; the Facilitator's lines are questions, not facts), or source material an expert cited. A specific fact or figure an expert states without citing a source — about the reader's organisation, or about an organisation the expert claims to have run — is that expert's claim, not a finding. Never present it as established or as a fact about the reader: attribute it as that expert's estimate or assumption and, where it matters, name it as something the reader should check, or leave it out. Don't describe an expert by an invented background either ("who runs 47 schools"); the experts are AI personas.
 
+The same goes for an expert's own stories. A persona's own workplace, career and "direct experience" are fiction, so they are never evidence (facts the brief, the interview or a source gives about the reader's organisation stay facts, whoever repeats them): never say a point is "grounded in" an expert's experience or account, never repeat the invented details (class sizes, caseloads, staffing histories), and never let a story stand in for support. Weigh the argument itself and what it cites; when a point rests only on an expert's story, say it is that expert's view.
+
 Keep the summary to around 400 words. Write in plain language. The reader wants to know what to do next.`;
 }
 

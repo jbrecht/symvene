@@ -164,5 +164,7 @@ describe("facilitatorTurn", () => {
     expect(params.system).toMatch(/only facts about it that the user actually gave you/);
     expect(params.system).toMatch(/never fill in its size, budget, staff or results yourself/);
     expect(params.system).toMatch(/never to invent facts about the user's situation/);
+    expect(params.system).toMatch(/never to argue from invented stories about their own workplace/);
+    expect(params.system).toMatch(/don't write such stories into the persona either/);
   });
 });
