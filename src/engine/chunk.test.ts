@@ -77,6 +77,16 @@ describe("chunkText", () => {
     ]);
   });
 
+  it("merges a short heading forward instead of emitting it alone and again in the next chunk", () => {
+    const body = "b".repeat(1195);
+    // The merged chunk runs past the 1200-char soft target: the heading isn't split off.
+    expect(chunkText(`Heading\n\n${body}`)).toEqual([`Heading\n\n${body}`]);
+  });
+
+  it("keeps a lone short paragraph as one chunk", () => {
+    expect(chunkText("Heading", { maxChars: 10, overlap: 150 })).toEqual(["Heading"]);
+  });
+
   it("carries the overlap tail into a next paragraph that doesn't fit beside it, without emitting it alone", () => {
     const text = `${"a".repeat(25)}\n\n${"b".repeat(9)}`;
     expect(chunkText(text, { maxChars: 10, overlap: 2 })).toEqual([

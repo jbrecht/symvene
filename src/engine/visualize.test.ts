@@ -188,4 +188,18 @@ describe("generateVisualizations", () => {
     expect(params.messages[0].content as string).toContain("INTERVIEW:\nUser: Twelve schools.");
     expect(params.system as string).toMatch(/without citing a source is that expert's claim, not real data: never chart it/);
   });
+
+  it("forbids diagramming a persona's own stories as fact", async () => {
+    const { client, stream } = fakeClient([]);
+    await generateVisualizations(client, {
+      brief: "brief",
+      interview: "",
+      experts: [],
+      rounds: [],
+      synthesis: "Summary.",
+    });
+    const params = (stream.mock.calls[0] as unknown[])[0] as Anthropic.MessageCreateParams;
+    expect(params.system as string).toMatch(/A diagram shows arguments, not events: an argument in it is credited to the expert who made it/);
+    expect(params.system as string).toMatch(/never draw a persona's own stories or "experience" .* as events or fact/);
+  });
 });
