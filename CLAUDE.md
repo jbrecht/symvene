@@ -52,7 +52,11 @@ DOM APIs into `src/engine/`.
   driven by these parallel arrays. Each turn is streamed; progress is reported via the
   `RoundtableCallbacks` (`onPhase`/`onTurnStart`/`onText`/`onTurnEnd`). The optional
   `opts.sourcesFor(expertId)` returns a **per-expert** RAG block, injected into that expert's
-  turns with an instruction to ground claims in it and cite `[Source N]`.
+  turns with an instruction to ground claims in it and cite `[Source N]`. A turn that hits
+  `EXPERT_MAX_TOKENS` (`stop_reason: "max_tokens"`) is marked `truncated` (`markTurnEnd`
+  carries the flag into the UI's streamed rounds), and `CUT_OFF_NOTE` follows it in the turn
+  card, in the export, and in the transcript that later turns, the synthesis and the
+  visualize pass read (`turnForPrompt`).
 - **`synthesizer.ts`** — `runSynthesis()` takes a completed session, builds a
   roster-aware prompt (it names the actual experts so it won't invent ones), and streams a
   ~400-word actionable summary.

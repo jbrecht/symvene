@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { makeClient } from "../engine/client";
-import { runRoundtable, ROUND_TITLES } from "../engine/roundtable";
+import { CUT_OFF_NOTE, markTurnEnd, runRoundtable, ROUND_TITLES } from "../engine/roundtable";
 import { runSynthesis } from "../engine/synthesizer";
 import { lensQuery, retrieve } from "../engine/rag";
 import { formatSources, scopedChunks } from "../engine/retrieval";
@@ -73,6 +73,7 @@ function TurnCard({ turn, sources }: { turn: ExpertResponse; sources: RetrievedC
           <span className="text-neutral-600">…</span>
         )}
       </div>
+      {turn.truncated && <p className="mt-2 text-xs text-amber-400">{CUT_OFF_NOTE}</p>}
       {open && (
         <div className="mt-3 rounded-lg border border-violet-900/60 bg-violet-950/20 p-3">
           <div className="flex items-baseline justify-between gap-3">
@@ -272,6 +273,9 @@ export function RoundtableView({
               };
               return { ...s, rounds };
             });
+          },
+          onTurnEnd: (response) => {
+            setState((s) => ({ ...s, rounds: markTurnEnd(s.rounds, response) }));
           },
         },
         { sourcesFor: (id) => sourcesByExpert[id] ?? "" }
