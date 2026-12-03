@@ -42,7 +42,7 @@ export function FacilitatorView({
   onExpertDocIngested: (doc: RagDoc, chunks: DocChunk[]) => Promise<void>;
   onRemoveDoc: (docId: string) => void;
   onResetExpertDocs: () => void;
-  onSavePanel: (name: string, experts: Expert[]) => void;
+  onSavePanel: (name: string, experts: Expert[]) => Promise<void>;
 }) {
   const [log, setLog] = useState<InterviewTurn[]>([]);
   const [streaming, setStreaming] = useState("");

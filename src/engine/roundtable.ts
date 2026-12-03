@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Expert, ExpertResponse, RoundtableSession } from "./types";
+import type { Expert, ExpertResponse, RoundtableSession, StopReason } from "./types";
 
 // Round-specific framing. The number of rounds is just this array's length.
 const ROUND_INSTRUCTIONS = [
@@ -17,8 +17,18 @@ export const ROUND_TITLES = [
 // Personas ask for 200–300 words; this leaves room for a rebuttal that runs several times that.
 export const EXPERT_MAX_TOKENS = 2048;
 
-// Shown wherever a truncated turn is displayed, exported or handed to a model.
-export const CUT_OFF_NOTE = "Cut off at the response length limit: the end of this turn is missing.";
+// Shown wherever a response that ended early is displayed, exported or handed to a model.
+export const STOP_NOTES: Record<StopReason, string> = {
+  length: "Cut off at the response length limit: the rest is missing.",
+  refusal: "Stopped when the model declined to continue: the rest is missing.",
+  error: "Interrupted by an error: the rest is missing.",
+};
+
+export function stopReasonOf(apiStopReason: string | null): StopReason | undefined {
+  if (apiStopReason === "max_tokens") return "length";
+  if (apiStopReason === "refusal") return "refusal";
+  return undefined;
+}
 
 // "[Source 3]", "[source 1, 3]", "[Sources: 2 and 4]", "[Source 2 — notes.pdf]".
 const CITATION = /\[(Sources?:?\s*\d[^[\]\n]*)\]/gi;
@@ -29,22 +39,24 @@ export function labelCitations(text: string, owner: string): string {
   return text.replace(CITATION, (_, cite: string) => `[${owner}'s ${cite}]`);
 }
 
-// A turn as later experts and the synthesis read it, so a cut-off turn isn't taken as complete.
+// A turn as later experts and the synthesis read it, so a turn that ended early isn't taken as
+// complete.
 // Citations are labelled with the turn's speaker, except in the reader's own turns.
 export function turnForPrompt(r: ExpertResponse, readerId?: string): string {
   const content = r.expertId === readerId ? r.content : labelCitations(r.content, r.displayName);
-  const body = r.truncated ? `${content}\n[${CUT_OFF_NOTE}]` : content;
+  const body = r.stopReason ? `${content}\n[${STOP_NOTES[r.stopReason]}]` : content;
   return `${r.displayName}:\n${body}\n\n`;
 }
 
 // Fold a finished turn's flags into rounds built up from streamed text (onTurnStart/onText),
-// so what the UI shows and exports carries `truncated` too. Returns new arrays.
+// so what the UI shows and exports carries `stopReason` too. Returns new arrays.
 export function markTurnEnd(rounds: ExpertResponse[][], response: ExpertResponse): ExpertResponse[][] {
-  if (!response.truncated) return rounds;
+  const { stopReason } = response;
+  if (!stopReason) return rounds;
   return rounds.map((round, i) =>
     i !== response.round - 1
       ? round
-      : round.map((t) => (t.expertId === response.expertId ? { ...t, truncated: true } : t))
+      : round.map((t) => (t.expertId === response.expertId ? { ...t, stopReason } : t))
   );
 }
 
@@ -135,12 +147,13 @@ async function callExpert(
   });
   const final = await stream.finalMessage();
 
+  const stopReason = stopReasonOf(final.stop_reason);
   const response: ExpertResponse = {
     expertId: expert.id,
     displayName: expert.displayName,
     round,
     content,
-    ...(final.stop_reason === "max_tokens" ? { truncated: true } : {}),
+    ...(stopReason ? { stopReason } : {}),
   };
   cb.onTurnEnd?.(response);
   return response;

@@ -64,10 +64,11 @@ DOM APIs into `src/engine/`.
   In what an expert reads, other experts' citations are labelled `[NAME's Source N]`
   (`labelCitations`, via `turnForPrompt`); its own turns keep plain `[Source N]`, and the
   synthesis and visualize transcript labels every citation. The on-screen turns and the
-  export keep the plain form. A turn that hits
-  `EXPERT_MAX_TOKENS` (`stop_reason: "max_tokens"`) is marked `truncated` (`markTurnEnd`
-  carries the flag into the UI's streamed rounds), and `CUT_OFF_NOTE` follows it in the turn
-  card, in the export, and in the transcript that later turns, the synthesis and the
+  export keep the plain form. A turn that ends early gets a `stopReason` (`stopReasonOf`:
+  `"length"` for `stop_reason: "max_tokens"` at `EXPERT_MAX_TOKENS`, `"refusal"` when the
+  model stops itself, `"error"` when `RoundtableView` sees its stream fail; `markTurnEnd`
+  carries it into the UI's streamed rounds), and its note from `STOP_NOTES` follows it in the
+  turn card, in the export, and in the transcript that later turns, the synthesis and the
   visualize pass read (`turnForPrompt`). `opts.interview` (the Facilitator interview, from
   `formatInterview()`; `""` when there was none) goes into every turn too, and every turn
   carries `FACTS_RULE`: facts about the user's own situation come only from the brief, the
@@ -80,9 +81,11 @@ DOM APIs into `src/engine/`.
   as evidence) to every persona's system prompt at run time, saved panels included.
 - **`synthesizer.ts`** — `runSynthesis()` takes a completed session, builds a
   roster-aware prompt (it names the actual experts so it won't invent ones), and streams a
-  ~400-word actionable summary. The transcript carries the brief and the interview, and the
-  prompt treats an expert's unsourced specifics as that expert's claim, never as a finding,
-  and a persona's own workplace stories as fiction, never as grounding.
+  ~400-word actionable summary, returned with a `stopReason` when it ended early (its
+  `STOP_NOTES` note shows under it, in the export and in what the visualize pass reads). The
+  transcript carries the brief and the interview, and the prompt treats an expert's unsourced
+  specifics as that expert's claim, never as a finding, and a persona's own workplace stories
+  as fiction, never as grounding.
 - **`facilitator.ts`** — the Facilitator: a Sonnet agent that interviews the user, then
   calls a forced `propose_panel` tool to generate the `Expert[]` panel. `facilitatorTurn()`
   runs one streamed turn against the message history and returns **either** a clarifying
@@ -187,7 +190,8 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   retrieves from `scopedChunks` with `lensQuery(brief, expert)`), then calls `runRoundtable`
   (with `sourcesFor`) and `runSynthesis`, translating streaming callbacks into React state.
   Per-expert retrieval failure is non-fatal — only that expert runs ungrounded. `started` ref
-  guards double-start.
+  guards double-start. The `streaming` ref holds the turn whose stream hasn't ended, so a
+  failed run marks that turn, or a partly streamed synthesis, `stopReason: "error"`.
 - **`components/DocUploader.tsx`** — reusable file(.txt/.md/.pdf, lazy pdfjs) + paste
   ingestion, parameterised by an optional `expertId` scope; hands `(doc, chunks)` to its
   caller. Used by both `SourcePanel` (shared) and `FacilitatorView` (per-expert).

@@ -7,7 +7,7 @@ import {
   type TranscriptInput,
 } from "./transcript";
 import { applyRepair, type RepairableVisualization } from "./visualize";
-import { CUT_OFF_NOTE, ROUND_TITLES } from "./roundtable";
+import { ROUND_TITLES, STOP_NOTES } from "./roundtable";
 import type { DocChunk } from "./retrieval";
 import type { Expert } from "./types";
 
@@ -43,7 +43,7 @@ describe("toMarkdown", () => {
   it("marks a cut-off turn, and only that turn", () => {
     const md = toMarkdown({
       ...base,
-      rounds: [[{ ...base.rounds[0][0], content: "It's Table 1 on", truncated: true }, base.rounds[0][1]]],
+      rounds: [[{ ...base.rounds[0][0], content: "It's Table 1 on", stopReason: "length" }, base.rounds[0][1]]],
     });
     expect(md).toContain(
       [
@@ -51,7 +51,7 @@ describe("toMarkdown", () => {
         "",
         "It's Table 1 on",
         "",
-        `_[${CUT_OFF_NOTE}]_`,
+        `_[${STOP_NOTES.length}]_`,
         "",
         "### BOB (Manager)",
         "",
@@ -59,17 +59,26 @@ describe("toMarkdown", () => {
         "",
       ].join("\n")
     );
-    expect(md.split(CUT_OFF_NOTE)).toHaveLength(2);
+    expect(md.split(STOP_NOTES.length)).toHaveLength(2);
   });
 
-  it("closes a code fence a cut-off turn left open, right after its text, before the note", () => {
+  it("marks a turn the model stopped part-way with the refusal note, not the length one", () => {
+    const md = toMarkdown({
+      ...base,
+      rounds: [[{ ...base.rounds[0][0], content: "Half a", stopReason: "refusal" }, base.rounds[0][1]]],
+    });
+    expect(md).toContain(`Half a\n\n_[${STOP_NOTES.refusal}]_\n\n### BOB`);
+    expect(md).not.toContain(STOP_NOTES.length);
+  });
+
+  it("closes a code fence a turn that ended early left open, right after its text, before the note", () => {
     const md = toMarkdown({
       ...base,
       rounds: [
-        [{ ...base.rounds[0][0], content: "- point\n  ~~~~\n  foo", truncated: true }, base.rounds[0][1]],
+        [{ ...base.rounds[0][0], content: "- point\n  ~~~~\n  foo", stopReason: "refusal" }, base.rounds[0][1]],
       ],
     });
-    expect(md).toContain(`- point\n  ~~~~\n  foo\n  ~~~~\n\n_[${CUT_OFF_NOTE}]_\n\n### BOB`);
+    expect(md).toContain(`- point\n  ~~~~\n  foo\n  ~~~~\n\n_[${STOP_NOTES.refusal}]_\n\n### BOB`);
   });
 
   it("only cut-off turns get a closer (#29's scope; a complete turn is left as written)", () => {
@@ -118,6 +127,22 @@ describe("toMarkdown", () => {
   it("adds the grounding note under the brief", () => {
     const md = toMarkdown({ ...base, grounding: "Grounded in 3 passages." });
     expect(md).toContain("Should we adopt four-day weeks?\n\n_Grounded in 3 passages._\n\n## Panel");
+  });
+
+  it("marks a synthesis cut off at the length limit, after its text", () => {
+    const md = toMarkdown({ ...base, synthesis: "Pilot it and", synthesisStop: "length" });
+    expect(md).toContain(`## Synthesis\n\nPilot it and\n\n_[${STOP_NOTES.length}]_\n\n`);
+    expect(md.split(STOP_NOTES.length)).toHaveLength(2);
+  });
+
+  it("closes a code fence a synthesis that ended early left open, before the note", () => {
+    const md = toMarkdown({ ...base, synthesis: "Try:\n```\nfoo", synthesisStop: "length" });
+    expect(md).toContain(`## Synthesis\n\nTry:\n\`\`\`\nfoo\n\`\`\`\n\n_[${STOP_NOTES.length}]_\n\n`);
+  });
+
+  it("keeps the synthesis heading and note when the synthesis stopped before any text", () => {
+    const md = toMarkdown({ ...base, synthesis: "", synthesisStop: "refusal" });
+    expect(md).toContain(`## Synthesis\n\n_[${STOP_NOTES.refusal}]_\n\n`);
   });
 
   it("omits the panel and synthesis sections when they are empty", () => {

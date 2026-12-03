@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildSynthesisPrompt, buildTranscript } from "./synthesizer";
+import type Anthropic from "@anthropic-ai/sdk";
+import { buildSynthesisPrompt, buildTranscript, runSynthesis } from "./synthesizer";
 import type { Expert, RoundtableSession } from "./types";
 
 const expert: Expert = { id: "chen", displayName: "DR. CHEN", model: "m", systemPrompt: "" };
@@ -66,5 +67,35 @@ describe("buildSynthesisPrompt", () => {
     expect(p).toMatch(/Credit a specific figure .* only to the expert whose own turn states it/);
     expect(p).toMatch(/If you aren't sure who said it, give the figure without a name, but still as an expert's estimate/);
     expect(p).toMatch(/never as established/);
+  });
+});
+
+describe("runSynthesis", () => {
+  // Streams `text` through the "text" event, then resolves with `stop_reason`.
+  const client = (text: string, stop_reason: string | null) =>
+    ({
+      messages: {
+        stream: () => {
+          let onText: (delta: string) => void = () => {};
+          return {
+            on: (event: string, fn: (delta: string) => void) => {
+              if (event === "text") onText = fn;
+            },
+            finalMessage: async () => {
+              onText(text);
+              return { stop_reason };
+            },
+          };
+        },
+      },
+    }) as unknown as Anthropic;
+
+  it.each([
+    ["max_tokens", "length"],
+    ["refusal", "refusal"],
+    ["end_turn", undefined],
+  ])("reports a synthesis that stopped with %s as %s", async (stop_reason, stopReason) => {
+    const out = await runSynthesis(client("Do X and", stop_reason), session(""));
+    expect(out).toEqual({ content: "Do X and", stopReason });
   });
 });

@@ -1,9 +1,9 @@
 // Render a completed debate as a Markdown document for download/copy. Pure and
 // framework-agnostic: the React layer handles the actual file/clipboard side.
-import type { Expert, ExpertResponse } from "./types";
+import type { Expert, ExpertResponse, StopReason } from "./types";
 import type { RetrievedChunk } from "./retrieval";
 import type { Visualization } from "./visualize";
-import { CUT_OFF_NOTE, ROUND_TITLES } from "./roundtable";
+import { ROUND_TITLES, STOP_NOTES } from "./roundtable";
 
 // A visual for export. `image` (a PNG data URL) is set for Vega-Lite charts so they render in
 // static Markdown viewers; without it we fall back to embedding the raw spec.
@@ -56,6 +56,7 @@ export interface TranscriptInput {
   experts: Expert[];
   rounds: ExpertResponse[][];
   synthesis: string;
+  synthesisStop?: StopReason; // set when the synthesis ended before the model finished it
   grounding?: string; // optional one-line note, e.g. "Grounded in 11 passages from 7 documents."
   visuals?: ExportVisual[];
   // Each expert's retrieved grounding in [Source N] order (keyed by expert id) — rendered
@@ -68,6 +69,7 @@ export function toMarkdown({
   experts,
   rounds,
   synthesis,
+  synthesisStop,
   grounding,
   visuals,
   sources,
@@ -87,14 +89,19 @@ export function toMarkdown({
     lines.push(`## Round ${i + 1} — ${ROUND_TITLES[i] ?? `Round ${i + 1}`}`, "");
     for (const turn of round) {
       const content = turn.content.trim();
-      // A turn cut off inside a code fence would otherwise turn the rest of the file into code.
-      const closer = turn.truncated ? openFenceCloser(content) : null;
+      // A turn that ended early inside a code fence would otherwise turn the rest of the file into code.
+      const closer = turn.stopReason ? openFenceCloser(content) : null;
       lines.push(`### ${turn.displayName}`, "", content, ...(closer ? [closer] : []), "");
-      if (turn.truncated) lines.push(`_[${CUT_OFF_NOTE}]_`, "");
+      if (turn.stopReason) lines.push(`_[${STOP_NOTES[turn.stopReason]}]_`, "");
     }
   });
 
-  if (synthesis.trim()) lines.push("## Synthesis", "", synthesis.trim(), "");
+  if (synthesis.trim() || synthesisStop) {
+    const content = synthesis.trim();
+    const closer = synthesisStop ? openFenceCloser(content) : null;
+    lines.push("## Synthesis", "", ...(content ? [content, ...(closer ? [closer] : []), ""] : []));
+    if (synthesisStop) lines.push(`_[${STOP_NOTES[synthesisStop]}]_`, "");
+  }
 
   if (visuals && visuals.length > 0) {
     lines.push("## Visuals", "");

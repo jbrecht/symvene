@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { makeClient } from "../engine/client";
-import { CUT_OFF_NOTE, markTurnEnd, runRoundtable, ROUND_TITLES } from "../engine/roundtable";
+import { markTurnEnd, runRoundtable, ROUND_TITLES, STOP_NOTES } from "../engine/roundtable";
 import { runSynthesis } from "../engine/synthesizer";
 import { lensQuery, retrieve } from "../engine/rag";
 import { formatSources, scopedChunks } from "../engine/retrieval";
@@ -21,11 +21,12 @@ import { vegaSpecToPng } from "../lib/vegaImage";
 import { Markdown } from "./Markdown";
 import { Visuals } from "./Visuals";
 import type { DocChunk, RetrievedChunk } from "../engine/retrieval";
-import type { Expert, ExpertResponse } from "../engine/types";
+import type { Expert, ExpertResponse, StopReason } from "../engine/types";
 
 type RunState = {
   rounds: ExpertResponse[][];
   synthesis: string;
+  synthesisStop?: StopReason; // set when the synthesis ended before the model finished it
   status: "idle" | "retrieving" | "running" | "synthesizing" | "done" | "error";
   error: string;
   passageCount: number; // distinct passages used across the panel (deduped)
@@ -55,25 +56,29 @@ function TurnCard({ turn, sources }: { turn: ExpertResponse; sources: RetrievedC
   return (
     <article className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
       <div className="text-sm font-semibold text-white">{turn.displayName}</div>
-      <div className="mt-2 text-sm text-neutral-300">
-        {turn.content ? (
-          <Markdown
-            onCitation={
-              sources.length > 0
-                ? (n) => {
-                    if (n < 1 || n > sources.length) return; // hallucinated citation
-                    setOpenSource((cur) => (cur === n ? null : n));
-                  }
-                : undefined
-            }
-          >
-            {turn.content}
-          </Markdown>
-        ) : (
-          <span className="text-neutral-600">…</span>
-        )}
-      </div>
-      {turn.truncated && <p className="mt-2 text-xs text-amber-400">{CUT_OFF_NOTE}</p>}
+      {(turn.content || !turn.stopReason) && (
+        <div className="mt-2 text-sm text-neutral-300">
+          {turn.content ? (
+            <Markdown
+              onCitation={
+                sources.length > 0
+                  ? (n) => {
+                      if (n < 1 || n > sources.length) return; // hallucinated citation
+                      setOpenSource((cur) => (cur === n ? null : n));
+                    }
+                  : undefined
+              }
+            >
+              {turn.content}
+            </Markdown>
+          ) : (
+            <span className="text-neutral-600">…</span>
+          )}
+        </div>
+      )}
+      {turn.stopReason && (
+        <p className="mt-2 text-xs text-amber-400">{STOP_NOTES[turn.stopReason]}</p>
+      )}
       {open && (
         <div className="mt-3 rounded-lg border border-violet-900/60 bg-violet-950/20 p-3">
           <div className="flex items-baseline justify-between gap-3">
@@ -121,6 +126,8 @@ export function RoundtableView({
   // Bumped on each Visualize run, so a repair that finishes after Regenerate is dropped.
   const vizRun = useRef(0);
   const started = useRef(false);
+  // The turn whose stream hasn't ended yet, so a failed run can mark it interrupted.
+  const streaming = useRef<ExpertResponse | null>(null);
 
   const hasCorpus = !!voyageKey && chunks.length > 0;
 
@@ -134,6 +141,7 @@ export function RoundtableView({
       experts,
       rounds: state.rounds,
       synthesis: state.synthesis,
+      synthesisStop: state.synthesisStop,
       grounding,
       visuals,
       sources: state.sources,
@@ -149,7 +157,9 @@ export function RoundtableView({
         interview,
         experts,
         rounds: state.rounds,
-        synthesis: state.synthesis,
+        synthesis: state.synthesisStop
+          ? `${state.synthesis}\n[${STOP_NOTES[state.synthesisStop]}]`
+          : state.synthesis,
       });
       setViz({ status: "done", items, error: "" });
     } catch (err) {
@@ -254,6 +264,12 @@ export function RoundtableView({
         experts,
         {
           onTurnStart: (expert, round) => {
+            streaming.current = {
+              expertId: expert.id,
+              displayName: expert.displayName,
+              round,
+              content: "",
+            };
             setState((s) => {
               const rounds = s.rounds.map((r) => [...r]);
               while (rounds.length < round) rounds.push([]);
@@ -278,6 +294,7 @@ export function RoundtableView({
             });
           },
           onTurnEnd: (response) => {
+            streaming.current = null;
             setState((s) => ({ ...s, rounds: markTurnEnd(s.rounds, response) }));
           },
         },
@@ -285,14 +302,22 @@ export function RoundtableView({
       );
 
       setState((s) => ({ ...s, status: "synthesizing" }));
-      await runSynthesis(client, session, {
+      const { stopReason } = await runSynthesis(client, session, {
         onText: (delta) => setState((s) => ({ ...s, synthesis: s.synthesis + delta })),
       });
 
-      setState((s) => ({ ...s, status: "done" }));
+      setState((s) => ({ ...s, status: "done", synthesisStop: stopReason }));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setState((s) => ({ ...s, status: "error", error: message }));
+      const interrupted = streaming.current;
+      streaming.current = null;
+      setState((s) => ({
+        ...s,
+        status: "error",
+        error: message,
+        rounds: interrupted ? markTurnEnd(s.rounds, { ...interrupted, stopReason: "error" }) : s.rounds,
+        synthesisStop: s.status === "synthesizing" && s.synthesis ? "error" : s.synthesisStop,
+      }));
       started.current = false;
     }
   }
@@ -347,7 +372,7 @@ export function RoundtableView({
         </section>
       ))}
 
-      {(state.status === "synthesizing" || state.synthesis) && (
+      {(state.status === "synthesizing" || state.synthesis || state.synthesisStop) && (
         <section>
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-emerald-400">
             Synthesis
@@ -355,8 +380,13 @@ export function RoundtableView({
           <div className="rounded-xl border border-emerald-900/50 bg-emerald-950/20 p-4 text-sm text-neutral-200">
             {state.synthesis ? (
               <Markdown>{state.synthesis}</Markdown>
-            ) : (
+            ) : state.synthesisStop ? null : (
               <span className="text-neutral-600">…</span>
+            )}
+            {state.synthesisStop && (
+              <p className={`${state.synthesis ? "mt-2 " : ""}text-xs text-amber-400`}>
+                {STOP_NOTES[state.synthesisStop]}
+              </p>
             )}
           </div>
         </section>

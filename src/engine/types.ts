@@ -15,9 +15,12 @@ export interface ExpertResponse {
   displayName: string;
   round: number; // 1-indexed
   content: string;
-  // Set when the turn hit the token limit, so `content` stops before the expert finished.
-  truncated?: boolean;
+  // Set when the turn ended before the expert finished, so `content` is missing its end.
+  stopReason?: StopReason;
 }
+
+// Why a response ended early: the token limit, the model stopping itself, or a failed stream.
+export type StopReason = "length" | "refusal" | "error";
 
 // The complete record of a roundtable session.
 export interface RoundtableSession {

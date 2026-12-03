@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   buildPrompt,
-  CUT_OFF_NOTE,
   EVIDENCE_RULE,
   EXPERT_MAX_TOKENS,
   FACTS_RULE,
   labelCitations,
   markTurnEnd,
   runRoundtable,
+  STOP_NOTES,
   turnForPrompt,
 } from "./roundtable";
 import { buildTranscript } from "./synthesizer";
@@ -62,9 +62,9 @@ describe("runRoundtable", () => {
     );
 
     const [alice, bob] = session.rounds[0];
-    expect(alice).toMatchObject({ content: "It's Table 1 on", truncated: true });
+    expect(alice).toMatchObject({ content: "It's Table 1 on", stopReason: "length" });
     expect(bob.content).toBe("I disagree.");
-    expect(bob.truncated).toBeUndefined();
+    expect(bob.stopReason).toBeUndefined();
     expect(ended).toEqual([alice, bob]);
     expect(params(stream, 0).max_tokens).toBe(EXPERT_MAX_TOKENS);
   });
@@ -73,8 +73,14 @@ describe("runRoundtable", () => {
     expect(EXPERT_MAX_TOKENS).toBeGreaterThan(1024);
   });
 
-  it.each(["end_turn", "stop_sequence", "refusal", null])(
-    "doesn't mark a turn that stopped with %s as cut off at the length limit",
+  it("marks a turn the model stopped part-way as stopped early, not cut off at the limit", async () => {
+    const { client } = fakeClient([{ text: "Half a", stop_reason: "refusal" }]);
+    const session = await runRoundtable(client, "brief", [experts[0]], {}, { roundCount: 1, interview: "" });
+    expect(session.rounds[0][0]).toMatchObject({ content: "Half a", stopReason: "refusal" });
+  });
+
+  it.each(["end_turn", "stop_sequence", null])(
+    "doesn't mark a turn that stopped with %s as ending early",
     async (stop_reason) => {
       const { client } = fakeClient([{ text: "Done.", stop_reason }]);
       const session = await runRoundtable(client, "brief", [experts[0]], {}, { roundCount: 1, interview: "" });
@@ -96,7 +102,7 @@ describe("runRoundtable", () => {
     ]);
     const session = await runRoundtable(client, "brief", experts, {}, { roundCount: 2, interview: "" });
 
-    const marked = `ALICE:\nIt's Table 1 on\n[${CUT_OFF_NOTE}]\n\n`;
+    const marked = `ALICE:\nIt's Table 1 on\n[${STOP_NOTES.length}]\n\n`;
     // The same round (BOB's first turn) and a later round (ALICE's second).
     expect(params(stream, 1).messages[0].content).toContain(marked);
     expect(params(stream, 2).messages[0].content).toContain(marked);
@@ -104,7 +110,7 @@ describe("runRoundtable", () => {
     const transcript = buildTranscript(session);
     expect(transcript).toContain(marked);
     expect(transcript).toContain("BOB:\nI disagree.\n\n");
-    expect(transcript.split(CUT_OFF_NOTE)).toHaveLength(2);
+    expect(transcript.split(STOP_NOTES.length)).toHaveLength(2);
   });
 });
 
@@ -119,10 +125,10 @@ describe("markTurnEnd", () => {
   it("flags only the matching turn, without mutating its input", () => {
     const rounds = [[turn("a", 1), turn("b", 1)]];
     const before = structuredClone(rounds);
-    const out = markTurnEnd(rounds, { ...turn("b", 1), truncated: true });
+    const out = markTurnEnd(rounds, { ...turn("b", 1), stopReason: "refusal" });
 
-    expect(out[0][0].truncated).toBeUndefined();
-    expect(out[0][1].truncated).toBe(true);
+    expect(out[0][0].stopReason).toBeUndefined();
+    expect(out[0][1].stopReason).toBe("refusal");
     expect(rounds).toEqual(before);
   });
 
@@ -131,9 +137,9 @@ describe("markTurnEnd", () => {
       [turn("a", 1), turn("b", 1)],
       [turn("a", 2), turn("b", 2)],
     ];
-    const out = markTurnEnd(rounds, { ...turn("a", 1), truncated: true });
+    const out = markTurnEnd(rounds, { ...turn("a", 1), stopReason: "length" });
 
-    expect(out.flat().filter((t) => t.truncated)).toEqual([{ ...turn("a", 1), truncated: true }]);
+    expect(out.flat().filter((t) => t.stopReason)).toEqual([{ ...turn("a", 1), stopReason: "length" }]);
   });
 
   it("leaves rounds as they are for a complete turn", () => {
@@ -312,9 +318,18 @@ describe("citations in what an expert reads", () => {
   });
 
   it("labels a cut-off turn's citations before the cut-off note", () => {
-    const cut = { ...turn("okafor", "DR. OKAFOR", 1, "Pacing [Source 3] and"), truncated: true };
-    expect(turnForPrompt(cut, chen.id)).toBe(`DR. OKAFOR:\nPacing [DR. OKAFOR's Source 3] and\n[${CUT_OFF_NOTE}]\n\n`);
-    expect(turnForPrompt(cut, okafor.id)).toBe(`DR. OKAFOR:\nPacing [Source 3] and\n[${CUT_OFF_NOTE}]\n\n`);
+    const cut = { ...turn("okafor", "DR. OKAFOR", 1, "Pacing [Source 3] and"), stopReason: "length" as const };
+    expect(turnForPrompt(cut, chen.id)).toBe(`DR. OKAFOR:\nPacing [DR. OKAFOR's Source 3] and\n[${STOP_NOTES.length}]\n\n`);
+    expect(turnForPrompt(cut, okafor.id)).toBe(`DR. OKAFOR:\nPacing [Source 3] and\n[${STOP_NOTES.length}]\n\n`);
+  });
+
+  it.each(["length", "refusal", "error"] as const)("follows a turn that ended early (%s) with its own note", (stopReason) => {
+    const r = { ...turn("okafor", "DR. OKAFOR", 1, "Pacing and"), stopReason };
+    expect(turnForPrompt(r)).toBe(`DR. OKAFOR:\nPacing and\n[${STOP_NOTES[stopReason]}]\n\n`);
+  });
+
+  it("gives each stop reason a different note", () => {
+    expect(new Set(Object.values(STOP_NOTES)).size).toBe(3);
   });
 
   it("labels every citation when there is no reader", () => {
