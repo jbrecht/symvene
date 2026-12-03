@@ -5,11 +5,16 @@ import { facilitatorTurn, formatInterview, type InterviewTurn } from "../engine/
 import { retrieve } from "../engine/rag";
 import { formatSources } from "../engine/retrieval";
 import type { Expert } from "../engine/types";
+import { Markdown } from "./Markdown";
 import { PanelReview } from "./PanelReview";
 import type { DocChunk, RagDoc } from "../engine/retrieval";
 
 // How many brief-relevant passages the Facilitator gets to read before designing the panel.
 const FACILITATOR_TOP_K = 8;
+
+// Typography's own body colour is dimmer than the user's answers beside it; `!` wins over it.
+// The first block's top margin would set the text lower under its label than an answer sits.
+const FACILITATOR_TEXT = "text-neutral-200! [&>:first-child]:mt-0";
 
 type Status =
   | "thinking" // waiting on a facilitator turn
@@ -166,9 +171,15 @@ export function FacilitatorView({
             >
               {entry.speaker === "facilitator" ? "Facilitator" : "You"}
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
-              {entry.text}
-            </p>
+            {entry.speaker === "facilitator" ? (
+              <div className="mt-1">
+                <Markdown className={FACILITATOR_TEXT}>{entry.text}</Markdown>
+              </div>
+            ) : (
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
+                {entry.text}
+              </p>
+            )}
           </div>
         ))}
 
@@ -177,9 +188,13 @@ export function FacilitatorView({
             <div className="text-xs font-semibold uppercase tracking-widest text-violet-400">
               Facilitator
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
-              {streaming || <span className="text-neutral-600">thinking…</span>}
-            </p>
+            <div className="mt-1">
+              {streaming ? (
+                <Markdown className={FACILITATOR_TEXT}>{streaming}</Markdown>
+              ) : (
+                <p className="text-sm leading-relaxed text-neutral-600">thinking…</p>
+              )}
+            </div>
           </div>
         )}
       </div>

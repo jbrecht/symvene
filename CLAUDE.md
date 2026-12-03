@@ -179,9 +179,10 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
 - **`components/KeyEntry.tsx`** — key paste + live validation gate.
 - **`components/FacilitatorView.tsx`** — drives the intake conversation (holds the
   `Anthropic.MessageParam[]` history in a ref, streams facilitator questions, collects user
-  answers). On a panel it calls `onResetExpertDocs` (drop prior per-expert docs) and renders
-  `<PanelReview>` for the editable cards; starting the debate hands `onPanelReady` the panel
-  and the interview (`formatInterview(log)`).
+  answers). Facilitator messages, streaming or finished, render through `Markdown`; the user's
+  answers stay plain text. On a panel it calls `onResetExpertDocs` (drop prior per-expert
+  docs) and renders `<PanelReview>` for the editable cards; starting the debate hands
+  `onPanelReady` the panel and the interview (`formatInterview(log)`).
 - **`components/PanelReview.tsx`** — the editable panel screen (presentational/controlled):
   per-expert displayName/persona edit, `informationNeeds`, a per-expert `DocUploader` + doc
   list, add/remove, `canStart` validation, and **Save panel**. Reused by both the Facilitator
@@ -199,13 +200,17 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   caller. It carries the one notice of what goes to Voyage and Anthropic (worded as the
   README's "Client-side only" bullet), so every place a document can be added shows it.
   Used by `SourcePanel` (shared) and `PanelReview` (per-expert).
-- **`components/Markdown.tsx`** — renders model output (expert turns + synthesis) as Markdown
-  via `react-markdown`/`remark-gfm`, styled with the Tailwind typography plugin. The model
-  emits Markdown, so display goes through this rather than raw `whitespace-pre-wrap`. An image
+- **`components/Markdown.tsx`** — renders model output (Facilitator messages, expert turns +
+  synthesis) as Markdown via `react-markdown`/`remark-gfm`, styled with the Tailwind
+  typography plugin. The model emits Markdown, so display goes through this rather than raw
+  `whitespace-pre-wrap`. An image
   renders as a muted `[Image: <alt>]` note, never an `<img>` (the browser would request the
   URL). With the
   optional `onCitation` prop it linkifies `[Source N]` mentions into clickable citations;
-  `RoundtableView`'s `TurnCard` uses this to reveal the cited chunk under the turn.
+  `RoundtableView`'s `TurnCard` uses this to reveal the cited chunk under the turn. Any
+  other link is model-chosen: only an absolute URL stays a link, it opens in a new tab
+  (`noopener noreferrer`) and its destination is written after the label, unless the label
+  is the destination.
 - **`components/Visuals.tsx` + `MermaidDiagram.tsx` + `VegaChart.tsx`** — render the on-demand
   visuals. `mermaid` (in `MermaidDiagram`) and `vega-embed` (in `lib/vegaRender.ts`) are
   **lazy-imported** (heavy; kept out of the initial bundle, like pdfjs). Neither may load
