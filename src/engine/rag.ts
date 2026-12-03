@@ -4,7 +4,9 @@
 import { chunkText } from "./chunk";
 import { embed, rerank } from "./voyage";
 import { search } from "./retrieval";
+import { chunkCounts, frontMatterKind } from "./frontMatter";
 import type { DocChunk, DocKind, RagDoc, RetrievedChunk } from "./retrieval";
+import type { FrontMatterKind } from "./frontMatter";
 import type { Expert } from "./types";
 
 export interface IngestInput {
@@ -94,8 +96,8 @@ export const LENS_SLOTS = 2;
 // filler. Voyage publishes no cut-off for rerank-2.5's scores, and their scale varies by
 // lens, so this comes from one real corpus (#9): on-lens passages scored 0.49 and up and
 // a lens the corpus couldn't serve topped out at 0.43, but off-lens pages (front matter,
-// references) scored 0.46-0.57. So the floor only stops a lens with nothing to offer; an
-// off-lens page takes a slot whenever fewer than LENS_SLOTS better hits clear the floor.
+// references) scored 0.46-0.57. So the floor only stops a lens with nothing to offer;
+// the pages it can't stop are recognised by their text instead (frontMatter.ts).
 export const LENS_MIN_SCORE = 0.45;
 
 // The first `max` UTF-16 units of `text`, without splitting a surrogate pair.
@@ -222,6 +224,9 @@ function logRow(hit: RetrievedChunk, status: string) {
 // slots are the lens searches' hits reranked against the lens alone and scoring at
 // least LENS_MIN_SCORE, and any slot left over goes to the brief rerank's next best.
 // No passage repeats another from the same document.
+// A passage that is front matter (frontMatter.ts) is never returned, on any path, and
+// the slot it ranked into stays empty and is not refilled, so an expert the corpus
+// can't serve gets fewer sources, or none, in place of the next-best filler.
 // Rerank failure degrades gracefully. Without the brief rerank, the core comes from the
 // first search's cosine order; without the lens rerank, there are no lens slots, since
 // the lens searches carry no copy of the brief and unranked hits could be off-topic.
@@ -241,9 +246,31 @@ export async function retrieve(
   const lists = embeddings.map((e) => search(e, chunks, poolSize));
   const candidates = interleave(lists, poolSize);
 
+  const counts = chunkCounts(chunks);
+  const kinds = new Map<string, FrontMatterKind | null>();
+  const kindOf = ({ chunk }: RetrievedChunk) => {
+    if (!kinds.has(chunk.id)) {
+      const pos = { index: chunk.index, count: counts.get(chunk.docId) ?? 0 };
+      kinds.set(chunk.id, frontMatterKind(chunk.text, pos));
+    }
+    return kinds.get(chunk.id) ?? null;
+  };
+  const frontMatterRow = (hit: RetrievedChunk) => logRow(hit, `front matter: ${kindOf(hit)}`);
+  // For the paths that take a ranking's top k whole: the front matter in it goes, and
+  // nothing moves up to replace it.
+  const withoutFrontMatter = (hits: RetrievedChunk[]) => {
+    const dropped = hits.filter((hit) => kindOf(hit));
+    if (dropped.length > 0) {
+      console.debug(`[symvene] retrieval for ${q.label ?? "query"}`, {
+        frontMatter: dropped.map(frontMatterRow),
+      });
+    }
+    return hits.filter((hit) => !kindOf(hit));
+  };
+
   // With k or fewer candidates the reranker can't change membership, only order —
   // not worth a second API call.
-  if (candidates.length <= k) return candidates;
+  if (candidates.length <= k) return withoutFrontMatter(candidates);
 
   const lens = q.lens?.trim() ?? "";
   const lensPool = lens ? interleave(lists.slice(1), poolSize) : [];
@@ -266,13 +293,15 @@ export async function retrieve(
         candidates.map((c) => c.chunk.text),
         k
       );
-      return ranked.map((r) => ({
-        chunk: candidates[r.index].chunk,
-        score: r.relevanceScore,
-      }));
+      return withoutFrontMatter(
+        ranked.map((r) => ({
+          chunk: candidates[r.index].chunk,
+          score: r.relevanceScore,
+        }))
+      );
     } catch (err) {
       console.warn("Voyage rerank failed; falling back to cosine order", err);
-      return lists[0].slice(0, k);
+      return withoutFrontMatter(lists[0].slice(0, k));
     }
   }
 
@@ -285,7 +314,7 @@ export async function retrieve(
       "Voyage rerank failed; falling back to cosine order",
       briefRanked.reason
     );
-    return lists[0].slice(0, k);
+    return withoutFrontMatter(lists[0].slice(0, k));
   }
   if (briefRanked.status === "rejected") {
     console.warn(
@@ -305,12 +334,27 @@ export async function retrieve(
 
   const chosen: RetrievedChunk[] = [];
   const slotOf = new Map<string, string>();
+  // Slots spoken for: the passages chosen, plus each slot a front-matter passage
+  // ranked into and gave up. One passage gives up one slot, however often it ranks.
+  let used = 0;
+  const forfeited: RetrievedChunk[] = [];
+  const forfeit = (hit: RetrievedChunk): boolean => {
+    if (forfeited.some((f) => f.chunk.id === hit.chunk.id)) return false;
+    forfeited.push(hit);
+    used++;
+    return true;
+  };
   let next = 0;
   const fillFromBrief = (until: number, slot: string) => {
-    while (chosen.length < until && next < briefOrder.length) {
+    while (used < until && next < briefOrder.length) {
       const hit = briefOrder[next++];
+      if (kindOf(hit)) {
+        forfeit(hit);
+        continue;
+      }
       if (conflict(chosen, hit)) continue;
       chosen.push(hit);
+      used++;
       slotOf.set(hit.chunk.id, slot);
     }
   };
@@ -322,11 +366,15 @@ export async function retrieve(
     let status: string;
     if (hit.score < LENS_MIN_SCORE) status = "below floor";
     else if (taken >= lensSlots) status = "slots full";
-    else {
+    else if (kindOf(hit)) {
+      if (forfeit(hit)) taken++;
+      status = `front matter: ${kindOf(hit)}`;
+    } else {
       const why = conflict(chosen, hit);
       if (why) status = why;
       else {
         chosen.push(hit);
+        used++;
         slotOf.set(hit.chunk.id, "lens");
         taken++;
         status = "picked";
@@ -340,6 +388,7 @@ export async function retrieve(
     picked: chosen.map((hit) => logRow(hit, slotOf.get(hit.chunk.id) ?? "")),
     lensCandidates:
       lensRanked.status === "fulfilled" ? lensLog : "lens rerank failed",
+    frontMatter: forfeited.map(frontMatterRow),
   });
   return chosen;
 }

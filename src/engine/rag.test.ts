@@ -93,9 +93,14 @@ interface LogRow {
   status: string;
 }
 // The payload of the last debug line: what John reads to calibrate the floor.
-function lastLog(): { picked?: LogRow[]; lensCandidates: LogRow[] | string } {
+interface Log {
+  picked?: LogRow[];
+  lensCandidates: LogRow[] | string;
+  frontMatter?: LogRow[];
+}
+function lastLog(): Log {
   const calls = vi.mocked(console.debug).mock.calls;
-  return calls[calls.length - 1][1] as { picked?: LogRow[]; lensCandidates: LogRow[] | string };
+  return calls[calls.length - 1][1] as Log;
 }
 
 beforeEach(() => {
@@ -340,6 +345,151 @@ describe("retrieve with a lens", () => {
     const result = await retrieve("key", q, CORPUS);
     expect(rerankMock.mock.calls.map((c) => c[1])).toContain(q.lens);
     expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "L1", "L2"]);
+  });
+});
+
+// #36: a cover page and a reference list, which rerank as high as evidence. COVER is
+// chunk 0 of "guide" (nine chunks with B8), first in the brief search's cosine order;
+// REFS sits beside the lens passages.
+const COVER = chunk(
+  "C0",
+  "guide",
+  "EDUCATOR’S PRACTICE GUIDE Teaching Strategies for Improving Algebra Knowledge in Middle and High School Students NCEE 2015-4010 U.S. DEPARTMENT OF EDUCATION",
+  [1, 0, 0, 0, 0.01]
+);
+const REFS = chunk(
+  "R40",
+  "pisa",
+  "Booth, J. L., Lange, K. E., Koedinger, K. R., & Newton, K. J. (2013). Using example problems. Carroll, W. M. (1994). Using worked examples. Hutchinson, N. L. (1993). Effects of strategy instruction. Star, J. R., & Rittle-Johnson, B. (2008). Flexibility in problem solving.",
+  [0, 1, 0, 0.9, 0]
+);
+
+describe("retrieve and front matter", () => {
+  it("leaves a core slot empty when a cover page ranks into it", async () => {
+    scores["BRIEF-RERANK"] = { ...briefScores(), [COVER.text]: 0.99 };
+    const result = await retrieve("key", QUERY, [...CORPUS, COVER]);
+    // Five, not six: B5 would have been the fourth core passage and doesn't move up.
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "L1", "L2"]);
+  });
+
+  it("leaves a lens slot empty when a reference list ranks into it", async () => {
+    scores.LENS = { ...lensScores(), [REFS.text]: 0.9 };
+    const result = await retrieve("key", QUERY, [...CORPUS, REFS]);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "L1"]);
+    const lens = lastLog().lensCandidates as LogRow[];
+    expect(lens[0]).toMatchObject({ score: 0.9, status: "front matter: references" });
+  });
+
+  it("costs no slot when the front matter didn't rank into one", async () => {
+    scores.LENS = { ...lensScores(), [REFS.text]: LENS_MIN_SCORE - 0.01 };
+    const result = await retrieve("key", QUERY, [...CORPUS, REFS, COVER]);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "L1", "L2"]);
+    expect(lastLog().frontMatter).toEqual([]);
+  });
+
+  it("gives up one slot for a passage that ranks into both the core and the lens slots", async () => {
+    scores["BRIEF-RERANK"] = { ...briefScores(), [REFS.text]: 0.99 };
+    scores.LENS = { ...lensScores(), [REFS.text]: 0.9 };
+    const result = await retrieve("key", QUERY, [...CORPUS, REFS]);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "L1", "L2"]);
+  });
+
+  it("gives an expert nothing when front matter is all that ranks", async () => {
+    const contents = chunk(
+      "T2",
+      "pisa",
+      "Foreword . . . . . 3 Executive summary . . . . . 5 Equity in education . . . . . 45 Trends . . . . . 61 Annex A . . . . . 101",
+      [1, 0, 0, 0.9, 0]
+    );
+    const refs = { ...REFS, embedding: Float32Array.from([1, 1, 0, 0, 0]) };
+    // REFS is chunk 40, so this cover opens a document long enough to have one.
+    const cover = { ...COVER, id: "X0", docId: "pisa" };
+    const result = await retrieve("key", QUERY, [contents, refs, cover], 2);
+    expect(rerankMock).toHaveBeenCalled();
+    expect(result).toEqual([]);
+  });
+
+  it("drops it from the brief's best when the lens rerank fails", async () => {
+    scores["BRIEF-RERANK"] = { ...briefScores(), [COVER.text]: 0.99 };
+    delete scores.LENS;
+    const result = await retrieve("key", QUERY, [...CORPUS, COVER]);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "B4"]);
+  });
+
+  it("drops it from the cosine core when the brief rerank fails", async () => {
+    delete scores["BRIEF-RERANK"];
+    const result = await retrieve("key", QUERY, [...CORPUS, COVER]);
+    expect(ids(result)).toEqual(["B1", "B2", "B3", "L1", "L2"]);
+  });
+
+  it("drops it from the cosine order when both reranks fail", async () => {
+    delete scores["BRIEF-RERANK"];
+    delete scores.LENS;
+    const result = await retrieve("key", QUERY, [...CORPUS, COVER]);
+    expect(ids(result)).toEqual(["B1", "B2", "B3", "B4", "B5"]);
+  });
+
+  it("drops it from a plain-string retrieval, as the Facilitator's corpus view makes", async () => {
+    scores.BRIEF = { ...briefScores(), [COVER.text]: 0.99 };
+    const result = await retrieve("key", "BRIEF", [...CORPUS, COVER]);
+    expect(rerankMock.mock.calls[0][2]).toContain(COVER.text);
+    expect(ids(result)).toEqual(["B1", "T1", "B3", "B2", "B5"]);
+  });
+
+  it("drops it from a plain-string retrieval when the rerank fails", async () => {
+    delete scores.BRIEF;
+    const result = await retrieve("key", "BRIEF", [...CORPUS, COVER]);
+    expect(ids(result)).toEqual(["B1", "B2", "B3", "B4", "B5"]);
+  });
+
+  it("drops it when there are too few candidates to rerank", async () => {
+    const result = await retrieve("key", QUERY, [COVER, B[0], B[1], B[7]]);
+    expect(rerankMock).not.toHaveBeenCalled();
+    expect(ids(result)).toEqual(["B1", "B2", "B8"]);
+  });
+
+  it("keeps a cover-like first chunk of a document too short to have front matter", async () => {
+    const result = await retrieve("key", QUERY, [COVER, B[0], B[1]]);
+    expect(ids(result)).toEqual(["C0", "B1", "B2"]);
+  });
+
+  it("leaves a slot empty when front matter ranks into one the lens gave back", async () => {
+    // No lens hit clears the floor, so both lens slots go back to the brief, whose
+    // next best after the core is the cover.
+    scores["BRIEF-RERANK"] = { ...briefScores(), [COVER.text]: 0.78 };
+    scores.LENS = { ...lensScores(), [L1.text]: LENS_MIN_SCORE - 0.01, [L2.text]: LENS_MIN_SCORE - 0.05 };
+    const result = await retrieve("key", QUERY, [...CORPUS, COVER]);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "B4"]);
+  });
+
+  it("sizes a document by all its chunks, not by the ones a search found", async () => {
+    // Z30 matches no search, so it is never a candidate; it still makes "guide" long
+    // enough to have a cover.
+    const Z30 = chunk("Z30", "guide", "An unrelated appendix.", [0, 0, 0, 0, 1]);
+    const result = await retrieve("key", QUERY, [COVER, B[0], B[1], Z30]);
+    expect(ids(result)).toEqual(["B1", "B2"]);
+  });
+
+  it("costs no slot when front matter ranks after the lens slots are full", async () => {
+    scores.LENS = { ...lensScores(), [REFS.text]: 0.6 };
+    const result = await retrieve("key", QUERY, [...CORPUS, REFS]);
+    expect(ids(result)).toEqual(["B1", "B3", "B2", "B5", "L1", "L2"]);
+    const log = lastLog();
+    expect(log.frontMatter).toEqual([]);
+    expect((log.lensCandidates as LogRow[])[2]).toMatchObject({ score: 0.6, status: "slots full" });
+  });
+
+  it("logs each dropped passage with its kind", async () => {
+    scores["BRIEF-RERANK"] = { ...briefScores(), [COVER.text]: 0.99 };
+    await retrieve("key", QUERY, [...CORPUS, COVER]);
+    expect(lastLog().frontMatter).toEqual([
+      expect.objectContaining({ doc: "guide.pdf", chunk: 0, status: "front matter: cover" }),
+    ]);
+
+    await retrieve("key", "BRIEF", [COVER, B[0], B[1], B[7]]);
+    expect(lastLog().frontMatter).toEqual([
+      expect.objectContaining({ chunk: 0, status: "front matter: cover" }),
+    ]);
   });
 });
 
