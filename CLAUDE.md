@@ -26,9 +26,11 @@ npm run preview  # serve the production build
 
 The verification gate is `npm run build` (it typechecks via `tsc -b`, tests included,
 before bundling), `npm run lint` and `npm test`. Tests are Vitest, colocated as
-`src/engine/*.test.ts`, and cover only pure, browser-free functions. Five sit outside the
+`src/engine/*.test.ts`, and cover only pure, browser-free functions. Six sit outside the
 engine: `src/components/Markdown.test.tsx` renders `Markdown` to a string with
-`react-dom/server` to check that no image is ever emitted, `src/lib/csp.test.ts` pins the
+`react-dom/server` to check that no image is ever emitted,
+`src/components/DocUploader.test.tsx` renders `DocUploader` and `PanelReview` the same way
+to check that the uploader and every expert card show the Voyage and Anthropic notice, `src/lib/csp.test.ts` pins the
 Content-Security-Policy and its Vite plugin, `src/lib/vegaRender.test.ts` pins what
 `renderChart` hands a mocked `vega-embed`, `src/lib/svgGuard.test.ts` covers the string
 helpers there, and `src/test/renderers.test.ts` reads the source
@@ -194,7 +196,9 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   failed run marks that turn, or a partly streamed synthesis, `stopReason: "error"`.
 - **`components/DocUploader.tsx`** — reusable file(.txt/.md/.pdf, lazy pdfjs) + paste
   ingestion, parameterised by an optional `expertId` scope; hands `(doc, chunks)` to its
-  caller. Used by both `SourcePanel` (shared) and `FacilitatorView` (per-expert).
+  caller. It carries the one notice of what goes to Voyage and Anthropic (worded as the
+  README's "Client-side only" bullet), so every place a document can be added shows it.
+  Used by `SourcePanel` (shared) and `PanelReview` (per-expert).
 - **`components/Markdown.tsx`** — renders model output (expert turns + synthesis) as Markdown
   via `react-markdown`/`remark-gfm`, styled with the Tailwind typography plugin. The model
   emits Markdown, so display goes through this rather than raw `whitespace-pre-wrap`. An image

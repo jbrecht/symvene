@@ -15,7 +15,9 @@ perspectives produces better answers than any single response.
   of your source documents and passages from them are sent to the Anthropic API
   directly. If you add source documents, they are embedded with Voyage AI: the
   documents' text, your question, and each expert's name, evidence needs and the start
-  of its persona are sent to Voyage to search and rank passages.
+  of its persona (written from your interview answers, or by you) are sent to Voyage to
+  search and rank passages.
+  <!-- The in-app notice in src/components/DocUploader.tsx says the same: change both. -->
 - **Bring your own credentials.** Paste an Anthropic key, and optionally a Voyage AI key
   for source documents; both are stored in `localStorage` on your machine.
 - **App-first**, with the debate engine kept as framework-agnostic modules under
