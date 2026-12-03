@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Expert, RoundtableSession } from "./types";
+import type { Expert, RoundtableSession, StopReason } from "./types";
 import { MODELS } from "./types";
-import { ROUND_TITLES, turnForPrompt } from "./roundtable";
+import { ROUND_TITLES, stopReasonOf, turnForPrompt } from "./roundtable";
 
 // ["a", "b", "c"] -> "a, b, and c"
 function joinList(items: string[]): string {
@@ -48,11 +48,12 @@ export interface SynthesisCallbacks {
   onText?(delta: string): void;
 }
 
+// `stopReason` is set when the synthesis ended before the model finished it.
 export async function runSynthesis(
   client: Anthropic,
   session: RoundtableSession,
   cb: SynthesisCallbacks = {}
-): Promise<string> {
+): Promise<{ content: string; stopReason?: StopReason }> {
   cb.onStart?.();
   const stream = client.messages.stream({
     model: MODELS.synthesis,
@@ -66,8 +67,8 @@ export async function runSynthesis(
     content += delta;
     cb.onText?.(delta);
   });
-  await stream.finalMessage();
-  return content;
+  const final = await stream.finalMessage();
+  return { content, stopReason: stopReasonOf(final.stop_reason) };
 }
 
 export { buildTranscript };

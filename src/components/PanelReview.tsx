@@ -27,11 +27,13 @@ export function PanelReview({
   onRemoveDoc: (docId: string) => void;
   onStart: () => void;
   onRegenerate?: () => void;
-  onSavePanel?: (name: string) => void;
+  onSavePanel?: (name: string) => Promise<void>;
   savedName?: string; // set when the panel was loaded from the store (already saved)
 }) {
   const [panelName, setPanelName] = useState(savedName ?? "");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   // Have we saved this panel at least once? A panel loaded from the store counts.
   const [hasSaved, setHasSaved] = useState(savedName !== undefined);
   // The name it was last saved (or loaded) under. Every save makes a new copy, so saving
@@ -41,18 +43,24 @@ export function PanelReview({
   const [dirty, setDirty] = useState(false);
   const [confirmingStart, setConfirmingStart] = useState(false); // "save before running?" nag
 
-  function updateExpert(index: number, patch: Partial<Expert>) {
+  // An edit makes the panel unsaved again, and a save error no longer describes it.
+  function markEdited() {
     setDirty(true);
+    setSaveError("");
+  }
+
+  function updateExpert(index: number, patch: Partial<Expert>) {
+    markEdited();
     onExpertsChange(experts.map((x, i) => (i === index ? { ...x, ...patch } : x)));
   }
 
   function removeExpert(index: number) {
-    setDirty(true);
+    markEdited();
     onExpertsChange(experts.filter((_, i) => i !== index));
   }
 
   function addExpert() {
-    setDirty(true);
+    markEdited();
     onExpertsChange([
       ...experts,
       {
@@ -66,19 +74,29 @@ export function PanelReview({
   }
 
   async function handleDocIngested(doc: RagDoc, chunks: DocChunk[]) {
-    setDirty(true);
+    markEdited();
     await onExpertDocIngested(doc, chunks);
   }
 
   function handleRemoveDoc(docId: string) {
-    setDirty(true);
+    markEdited();
     onRemoveDoc(docId);
   }
 
-  function save() {
+  async function save() {
     const name = panelName.trim();
-    if (!name || !onSavePanel) return;
-    onSavePanel(name);
+    if (!name || !onSavePanel || saving) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await onSavePanel(name);
+    } catch (err) {
+      // Browser messages end in a full stop, which reads as ".)." inside the parentheses.
+      setSaveError((err instanceof Error ? err.message : String(err)).replace(/\.\s*$/, ""));
+      return;
+    } finally {
+      setSaving(false);
+    }
     setHasSaved(true);
     setLastSavedName(name);
     setDirty(false);
@@ -223,7 +241,7 @@ export function PanelReview({
         )}
         <button
           onClick={handleStart}
-          disabled={!canStart}
+          disabled={!canStart || saving}
           className="ml-auto rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
         >
           Start roundtable →
@@ -240,13 +258,15 @@ export function PanelReview({
           <div className="flex items-center gap-3">
             <button
               onClick={onStart}
-              className="rounded-lg border border-amber-800 px-3 py-1.5 text-xs text-amber-200 hover:border-amber-600"
+              disabled={saving}
+              className="rounded-lg border border-amber-800 px-3 py-1.5 text-xs text-amber-200 hover:border-amber-600 disabled:opacity-40"
             >
               Start without saving
             </button>
             <button
               onClick={() => setConfirmingStart(false)}
-              className="text-xs text-neutral-500 hover:text-neutral-300"
+              disabled={saving}
+              className="text-xs text-neutral-500 hover:text-neutral-300 disabled:opacity-40"
             >
               Cancel
             </button>
@@ -265,7 +285,10 @@ export function PanelReview({
           <input
             id="panel-save-name"
             value={panelName}
-            onChange={(e) => setPanelName(e.target.value)}
+            onChange={(e) => {
+              setPanelName(e.target.value);
+              setSaveError("");
+            }}
             onKeyDown={(e) => e.key === "Enter" && canSave && save()}
             placeholder="Name this panel to save it (with its documents)…"
             className={`flex-1 rounded-lg border bg-neutral-950 px-3 py-1.5 text-xs text-white outline-none focus:border-violet-500 ${
@@ -274,7 +297,7 @@ export function PanelReview({
           />
           <button
             onClick={() => canSave && save()}
-            disabled={!canSave && !saved}
+            disabled={saving || (!canSave && !saved)}
             title={
               !canSave && !saved && hasSaved
                 ? "Edit the panel or change its name to save it as a new panel"
@@ -282,17 +305,25 @@ export function PanelReview({
             }
             className="whitespace-nowrap rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
           >
-            {saved && !canSave
-              ? "Saved ✓"
-              : confirmingStart
-                ? hasSaved
-                  ? "Save as new & start"
-                  : "Save & start"
-                : hasSaved
-                  ? "Save as new panel"
-                  : "Save panel"}
+            {saving
+              ? "Saving…"
+              : saved && !canSave
+                ? "Saved ✓"
+                : confirmingStart
+                  ? hasSaved
+                    ? "Save as new & start"
+                    : "Save & start"
+                  : hasSaved
+                    ? "Save as new panel"
+                    : "Save panel"}
           </button>
         </div>
+      )}
+      {saveError && (
+        <p role="alert" className="break-words text-xs text-red-400">
+          Couldn’t save this panel ({saveError}).
+          {confirmingStart && " Try again, or start without saving."}
+        </p>
       )}
 
       {!canStart && (
