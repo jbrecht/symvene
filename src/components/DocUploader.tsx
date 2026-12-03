@@ -22,6 +22,8 @@ async function readFileText(file: File): Promise<string> {
 
 // File + paste ingestion, scoped by `expertId` (omit for a shared/problem doc). Embeds via
 // Voyage and hands the resulting doc + chunks to the caller, which owns persistence/state.
+// The notice of what goes to Voyage and Anthropic lives here so every place a document can
+// be added shows it; keep it in step with the README's "Client-side only" bullet.
 export function DocUploader({
   voyageKey,
   expertId,
@@ -76,6 +78,13 @@ export function DocUploader({
 
   return (
     <div className="space-y-2">
+      <p className="text-xs leading-relaxed text-neutral-500">
+        <span className="font-medium text-neutral-400">Voyage AI</span> gets the documents&apos;
+        text, your question, and each expert&apos;s name, evidence needs and the start of its
+        persona (written from your interview answers, or by you), to search and rank passages.{" "}
+        <span className="font-medium text-neutral-400">Anthropic</span> gets document names and
+        passages from them. There is no symvene server.
+      </p>
       <div className="flex flex-wrap items-center gap-3">
         <input
           ref={fileInput}
