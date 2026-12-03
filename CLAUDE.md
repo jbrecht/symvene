@@ -140,6 +140,18 @@ docs are session-scoped (in-memory only)** because expert ids aren't stable acro
   Rerank failure degrades: without the brief rerank the core uses the first search's cosine
   order; without the lens rerank there are no lens slots. A `console.debug` line per reranked
   expert shows the lens scores and picks, for calibrating the floor. `DEFAULT_TOP_K`.
+  A passage `frontMatterKind()` flags is never returned, on any path (plain string, lens,
+  every rerank fallback, too few candidates to rerank), and the slot it ranked into stays
+  empty, so an expert the corpus can't serve gets fewer sources or none. One passage gives up
+  one slot. The debug line lists each dropped passage with its kind (`frontMatter`).
+- **`frontMatter.ts`** — `frontMatterKind(text, pos?)`: a heuristic over chunk text that names
+  a table of contents, a reference list, a cover page or an "about this guide" page, else
+  `null`. Rerank scores can't tell these from evidence (#36). A cover or an about page also
+  needs the chunk's position (`chunkCounts()` derives each document's length from its chunks'
+  indexes, so saved corpora need no migration) and a document of at least 8 chunks; an
+  about page needs two boilerplate phrases. It errs toward `null` (its comment lists what it
+  is known to miss); the thresholds are named constants, set from hand-written fixtures and
+  still to be tuned on real documents.
 - **`transcript.ts`** — `toMarkdown()` / `transcriptFilename()`: render a finished debate as a
   Markdown document (pure; the component does the file/clipboard side). `toMarkdown` optionally
   embeds generated visuals as ` ```mermaid `/` ```json ` blocks. `exportVisuals(items, toPng)`
