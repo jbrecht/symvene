@@ -313,8 +313,18 @@ describe("citations in what an expert reads", () => {
     expect(p).toContain("LEE:\nNo citations.\n\n");
     // The source list itself is the reader's own, unlabelled.
     expect(p).toContain("[Source 1 — chen.pdf]\nPassage.");
-    expect(p).toMatch(/Cite only this list: a \[NAME's Source N\] in another expert's turn is from that expert's list/);
-    expect(p).toMatch(/credit that point to the expert by name instead, without a \[Source N\]/);
+  });
+
+  it("tells the expert to cite a passage only for what it states, and only from its own list", () => {
+    const p = buildPrompt("brief", [], [], 0, "[Source 1 — chen.pdf]\nPassage.", chen);
+    const rules = p.slice(p.indexOf("SOURCE MATERIAL"), p.indexOf("[Source 1 — chen.pdf]"));
+    expect(rules).not.toMatch(/Ground your claims/);
+    expect(rules).toContain("\n- Put [Source N] only right after a claim that passage itself states, and check the number against the list below.\n");
+    expect(rules).toContain("\n- Leave your own reasoning, estimates, comparisons and conclusions uncited, even when a source inspired them.\n");
+    expect(rules).toContain("\n- Never cite a passage for a comparison, a cause or a group of people it doesn't name.\n");
+    expect(rules).toContain(
+      "\n- Cite only this list. A [NAME's Source N] in another expert's turn is from that expert's list, not yours: to build on it, credit the expert by name and give no [Source N].\n"
+    );
   });
 
   it("labels a cut-off turn's citations before the cut-off note", () => {
