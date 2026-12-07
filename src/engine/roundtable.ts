@@ -99,7 +99,14 @@ export function buildPrompt(
   }
 
   if (sources) {
-    prompt += `SOURCE MATERIAL available to you (this may include documents you requested). Ground your claims in it and cite the relevant source as [Source N]. Cite only this list: a [NAME's Source N] in another expert's turn is from that expert's list, not yours, so credit that point to the expert by name instead, without a [Source N]. Where the material doesn't cover a point you need — including evidence you asked for but wasn't provided — reason from your own expertise and say so plainly. Do not invent facts or citations:\n\n${sources}\n\n`;
+    // The rules sit here, beside the list they govern, not at the end of this long turn, where
+    // rules lose weight (#59).
+    prompt += `SOURCE MATERIAL available to you (this may include documents you requested). Use it as evidence, and cite it this way:
+- Put [Source N] only right after a claim that passage itself states, and check the number against the list below.
+- Leave your own reasoning, estimates, comparisons and conclusions uncited, even when a source inspired them.
+- Never cite a passage for a comparison, a cause or a group of people it doesn't name.
+- Cite only this list. A [NAME's Source N] in another expert's turn is from that expert's list, not yours: to build on it, credit the expert by name and give no [Source N].
+Where the material doesn't cover a point you need — including evidence you asked for but wasn't provided — reason from your own expertise and say so plainly. Do not invent facts or citations:\n\n${sources}\n\n`;
   }
 
   completedRounds.forEach((round, i) => {

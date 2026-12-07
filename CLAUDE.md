@@ -62,7 +62,8 @@ DOM APIs into `src/engine/`.
   driven by these parallel arrays. Each turn is streamed; progress is reported via the
   `RoundtableCallbacks` (`onPhase`/`onTurnStart`/`onText`/`onTurnEnd`). The optional
   `opts.sourcesFor(expertId)` returns a **per-expert** RAG block, injected into that expert's
-  turns with an instruction to ground claims in it and cite `[Source N]` from its own list.
+  turns ahead of the transcript, with citing rules: `[Source N]` only from its own list and
+  only right after a claim that passage states, its own reasoning left uncited.
   In what an expert reads, other experts' citations are labelled `[NAME's Source N]`
   (`labelCitations`, via `turnForPrompt`); its own turns keep plain `[Source N]`, and the
   synthesis and visualize transcript labels every citation. The on-screen turns and the
